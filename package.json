@@ -1,0 +1,45 @@
+{
+  "name": "stickflow",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.24.0",
+  "scripts": {
+    "dev": "vite dev --port 3000",
+    "build": "vite build",
+    "preview": "vite preview --port 3000",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run",
+    "doctor": "react-doctor -y",
+    "knip": "knip",
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm knip"
+  },
+  "dependencies": {
+    "@convex-dev/better-auth": "^0.13.1",
+    "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-start": "^1.170.3",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
+    "better-auth": "~1.7.32",
+    "convex": "^1.52.0",
+    "lucide-react": "^1.98.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "vexflow": "^5.12.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.10",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "knip": "^6.59.0",
+    "oxlint": "^1.100.0",
+    "react-doctor": "^0.9.23",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

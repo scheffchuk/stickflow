@@ -1,0 +1,82 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "react",
+    "jsx-a11y",
+    "import",
+    "unicorn",
+    "oxc",
+    "node"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "reportUnusedDisableDirectives": "error"
+  },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "oxc/no-accumulating-spread": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      {
+        "ts-ignore": true,
+        "ts-nocheck": true,
+        "ts-expect-error": {
+          "descriptionFormat": "^: https://"
+        }
+      }
+    ],
+    "node/no-process-env": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.client.{ts,tsx}",
+        "src/audio/**/*.{ts,tsx}",
+        "src/storage/**/*.{ts,tsx}",
+        "src/components/**/*.{ts,tsx}",
+        "src/hooks/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "import/no-nodejs-modules": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/*.server", "**/*.server.*", "**/server/**"],
+                "message": "Client modules cannot import runtime code from server modules.",
+                "allowTypeImports": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/env*.ts",
+        "convex/**/*.ts",
+        "*.config.{ts,js,mjs}",
+        "tests/**/*.{ts,tsx}",
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/*.server.{ts,tsx}"
+      ],
+      "rules": {
+        "node/no-process-env": "off",
+        "import/no-nodejs-modules": "off",
+        "no-restricted-imports": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "convex/_generated/**",
+    "dist/**",
+    ".output/**",
+    ".tanstack/**",
+    "src/routeTree.gen.ts",
+    "**/*.gen.ts"
+  ]
+}

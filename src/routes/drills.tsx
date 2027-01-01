@@ -289,6 +289,12 @@ function ParrotDrillPanel({
     [bars, level, mode, seed],
   );
 
+  const resetParrotListen = () => {
+    getDrumAudioEngine().stop();
+    setListening(false);
+    setPhase("listen");
+  };
+
   const listenPhrase = () => {
     const engine = getDrumAudioEngine();
     engine.ensureContext();
@@ -326,7 +332,7 @@ function ParrotDrillPanel({
               onValueChange={(next) => {
                 if (next === "kit" && !kitUnlocked) return;
                 setMode(next);
-                setPhase("listen");
+                resetParrotListen();
               }}
               options={[
                 { value: "snare", label: "Snare Echo" },
@@ -341,7 +347,7 @@ function ParrotDrillPanel({
               value={String(bars)}
               onValueChange={(v) => {
                 setBars(Number(v) as 1 | 2);
-                setPhase("listen");
+                resetParrotListen();
               }}
               options={[
                 { value: "1", label: "1 Bar" },
@@ -366,7 +372,7 @@ function ParrotDrillPanel({
               variant="secondary"
               onClick={() => {
                 setSeed((s) => s + 19);
-                setPhase("listen");
+                resetParrotListen();
               }}
             >
               <RefreshCw className="h-3.5 w-3.5" /> New Phrase
@@ -385,7 +391,7 @@ function ParrotDrillPanel({
                   disabled={locked}
                   onClick={() => {
                     setLevel(l);
-                    setPhase("listen");
+                    resetParrotListen();
                   }}
                   className={`px-2.5 py-1 rounded-md border text-xs font-mono ${
                     locked
@@ -421,7 +427,7 @@ function ParrotDrillPanel({
         score={score}
         hideNotation={hideNotation}
         overrideGuideNotes={false}
-        disabledPlay={listening}
+        disabledPlay={listening || phase === "listen"}
         onTakeComplete={(res) => {
           setPhase("revealed");
           if (res.accuracy >= 85) {

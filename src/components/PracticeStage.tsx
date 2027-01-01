@@ -444,7 +444,7 @@ function PracticeStageInner({
 
       if (e.code === "KeyR" && !e.metaKey && !e.ctrlKey && e.shiftKey) {
         e.preventDefault();
-        startPlayback();
+        if (!disabledPlay) startPlayback();
         return;
       }
 
@@ -804,7 +804,12 @@ function PracticeStageInner({
                   Practice Missed Bars ({lastResult.result.missedBars.join(", ")})
                 </StudioButton>
               ) : null}
-              <StudioButton variant="secondary" size="sm" onClick={() => startPlayback()}>
+              <StudioButton
+                variant="secondary"
+                size="sm"
+                disabled={disabledPlay}
+                onClick={() => startPlayback()}
+              >
                 Play Again
               </StudioButton>
             </div>

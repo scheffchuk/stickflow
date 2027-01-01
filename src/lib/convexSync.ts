@@ -26,7 +26,7 @@ export async function syncGuestAndPullCloud(): Promise<boolean> {
   const local = hydrateLocalStore();
   await client.mutation(api.progress.syncGuestProgress, buildConvexGuestSyncPayload(local));
   if (local.customScores.length > 0) {
-    await Promise.all(
+    await Promise.allSettled(
       local.customScores.slice(0, 100).map((item) =>
         client.mutation(api.progress.saveCustomScore, {
           scoreId: item.score.id,

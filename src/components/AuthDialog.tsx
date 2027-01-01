@@ -3,14 +3,18 @@ import { useState } from "react";
 import { StudioButton, StudioDialog } from "@/components/ui/primitives";
 import { authClient, isConvexConfigured } from "@/lib/auth";
 import { syncGuestAndPullCloud } from "@/lib/convexSync";
-import { buildConvexGuestSyncPayload, useStickFlowStore } from "@/storage/progressStore";
+import { useStickFlowStore } from "@/storage/progressStore";
 
 export function AuthDialog({
   open,
   onOpenChange,
+  signedInUser,
+  onAuthChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  signedInUser?: { name?: string | null; email?: string | null } | null;
+  onAuthChange?: () => void;
 }) {
   const store = useStickFlowStore();
   const [showEmailForm, setShowEmailForm] = useState(false);
@@ -21,13 +25,13 @@ export function AuthDialog({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const convexReady = isConvexConfigured();
+  const cloudReady = isConvexConfigured();
 
   const handleGoogleSignIn = async () => {
     setStatusMsg(null);
-    if (!convexReady) {
+    if (!cloudReady) {
       setStatusMsg(
-        "Guest mode is active. Run `npx convex dev` and set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET via `npx convex env set` to enable live Google OAuth cloud sync.",
+        "Cloud sync is currently offline in this environment. Your practice progress, streaks, and custom grooves are safely stored on this device.",
       );
       return;
     }
@@ -38,7 +42,7 @@ export function AuthDialog({
         callbackURL: window.location.origin,
       });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Google sign-in failed");
+      setStatusMsg(err instanceof Error ? err.message : "Could not sign in with Google.");
     } finally {
       setBusy(false);
     }
@@ -47,10 +51,9 @@ export function AuthDialog({
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMsg(null);
-    if (!convexReady) {
-      const payload = buildConvexGuestSyncPayload(store);
+    if (!cloudReady) {
       setStatusMsg(
-        `Guest progress (${payload.xp} XP, ${payload.lessons.length} lessons) is safely saved locally. Link Convex via \`npx convex dev\` to sync across devices.`,
+        "Cloud sync is currently offline in this environment. Your local progress is safe and will merge automatically once cloud sync is enabled.",
       );
       return;
     }
@@ -62,10 +65,22 @@ export function AuthDialog({
         await authClient.signIn.email({ email, password });
       }
       await syncGuestAndPullCloud();
-      setStatusMsg("Signed in and merged guest progress with Convex.");
+      onAuthChange?.();
+      setStatusMsg("Signed in and synced your progress.");
       onOpenChange(false);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Authentication failed");
+      setStatusMsg(err instanceof Error ? err.message : "Sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setBusy(true);
+    try {
+      await authClient.signOut();
+      onAuthChange?.();
+      onOpenChange(false);
     } finally {
       setBusy(false);
     }
@@ -75,9 +90,33 @@ export function AuthDialog({
     <StudioDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Sync Your Drumming Progress"
-      description="Continue instantly as a guest, or sign in with Google to sync streaks, BPM medals, and custom grooves via Convex."
+      title={signedInUser ? "Account & Cloud Sync" : "Save your progress across devices"}
+      description={
+        signedInUser
+          ? `Signed in as ${signedInUser.name || signedInUser.email || "Drummer"}. Your streaks, medals, and grooves stay backed up.`
+          : "Practice freely as a guest, or sign in to back up your streaks, BPM medals, and saved grooves."
+      }
     >
+      {signedInUser ? (
+        <div className="space-y-4">
+          <div className="sf-card-subtle p-4 space-y-1">
+            <div className="text-sm font-extrabold text-[var(--sf-text)]">
+              {signedInUser.name || store.preferences.displayName}
+            </div>
+            {signedInUser.email ? (
+              <div className="text-xs font-mono text-[var(--sf-muted)]">{signedInUser.email}</div>
+            ) : null}
+          </div>
+          <StudioButton
+            variant="secondary"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void handleSignOut()}
+          >
+            Sign Out
+          </StudioButton>
+        </div>
+      ) : (
       <div className="space-y-4">
         <StudioButton
           variant="primary"
@@ -89,10 +128,10 @@ export function AuthDialog({
           }}
         >
           <Cloud className="h-4 w-4" />
-          Continue with Google (Default)
+          Continue with Google
         </StudioButton>
 
-        <div className="flex items-center gap-2 text-[11px] text-[var(--sf-muted)]">
+        <div className="flex items-center gap-2 text-xs text-[var(--sf-muted)]">
           <div className="h-px flex-1 bg-[var(--sf-border)]" />
           <span>or</span>
           <div className="h-px flex-1 bg-[var(--sf-border)]" />
@@ -105,7 +144,7 @@ export function AuthDialog({
             onClick={() => setShowEmailForm(true)}
           >
             <Mail className="h-4 w-4" />
-            Sign in with Email &amp; Password
+            Sign in with Email
           </StudioButton>
         ) : (
           <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-3">
@@ -117,7 +156,7 @@ export function AuthDialog({
                 placeholder="Display Name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-2 text-sm"
+                className="w-full rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2.5 text-sm text-[var(--sf-text)]"
               />
             ) : null}
             <input
@@ -127,25 +166,25 @@ export function AuthDialog({
               placeholder="Email address"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-2 text-sm"
+              className="w-full rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2.5 text-sm text-[var(--sf-text)]"
             />
             <input
               type="password"
               required
               minLength={8}
               aria-label="Password"
-              placeholder="Password (min 8 chars)"
+              placeholder="Password (min 8 characters)"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-2 text-sm"
+              className="w-full rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2.5 text-sm text-[var(--sf-text)]"
             />
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setMode((m) => (m === "signin" ? "signup" : "signin"))}
-                className="text-xs text-[var(--sf-accent)] hover:underline cursor-pointer"
+                className="text-xs font-bold text-[var(--sf-accent-text)] hover:underline cursor-pointer"
               >
-                {mode === "signin" ? "Need an account? Sign up" : "Already have an account? Sign in"}
+                {mode === "signin" ? "Create an account" : "Already have an account?"}
               </button>
               <StudioButton type="submit" variant="primary" size="sm" disabled={busy}>
                 {mode === "signin" ? "Sign In" : "Create Account"}
@@ -154,20 +193,30 @@ export function AuthDialog({
           </form>
         )}
 
-        <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 text-xs text-[var(--sf-muted)] flex items-start gap-2">
-          <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+        <div className="sf-card-subtle p-3.5 text-xs text-[var(--sf-muted)] flex items-start gap-2.5">
+          <ShieldCheck
+            className="h-4 w-4 shrink-0 mt-0.5"
+            style={{ color: "var(--sf-perfect)" }}
+          />
           <span>
-            Guest progress ({store.progress.xp} XP, {store.progress.streak.currentStreak}-day streak)
-            automatically merges into your Convex account on sign-in.
+            Your local progress ({store.progress.xp} XP, {store.progress.streak.currentStreak}-day
+            streak) merges automatically when you sign in.
           </span>
         </div>
 
         {statusMsg ? (
-          <p className="text-xs rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5 text-[var(--sf-text)]">
+          <p
+            className="text-xs font-semibold rounded-xl p-3"
+            style={{
+              backgroundColor: "var(--sf-late-soft)",
+              color: "var(--sf-text)",
+            }}
+          >
             {statusMsg}
           </p>
         ) : null}
       </div>
+      )}
     </StudioDialog>
   );
 }

@@ -53,12 +53,19 @@ export interface LocalStoreState {
 
 const STORAGE_KEY = "stickflow_state_v1";
 
-export function todayYmd(): string {
+function todayYmd(): string {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+const UTC_SERVER_DATE = new Date().toISOString().slice(0, 10);
+const noopDateSubscribe = () => () => {};
+
+export function useTodayYmd(): string {
+  return useSyncExternalStore(noopDateSubscribe, todayYmd, () => UTC_SERVER_DATE);
 }
 
 function createInitialState(): LocalStoreState {
@@ -90,7 +97,7 @@ function createInitialState(): LocalStoreState {
     },
     preferences: {
       displayName: "Guest Drummer",
-      theme: "dark",
+      theme: "light",
       timingPreset: "normal",
       latencyOffsetMs: 0,
       midiPreset: "gm",
@@ -98,9 +105,9 @@ function createInitialState(): LocalStoreState {
       midiHandMap: { ...DEFAULT_MIDI_HAND_MAP },
       micThreshold: 0.12,
       micRefractoryMs: 55,
-      showBeginnerOverlay: true,
+      showBeginnerOverlay: false,
       showStickingLabels: true,
-      showCountSyllables: true,
+      showCountSyllables: false,
       playGuideNotes: true,
       leaderboardOptIn: false,
     },
@@ -109,7 +116,8 @@ function createInitialState(): LocalStoreState {
   };
 }
 
-let cachedState: LocalStoreState = createInitialState();
+const SERVER_SNAPSHOT: LocalStoreState = createInitialState();
+let cachedState: LocalStoreState = SERVER_SNAPSHOT;
 let hydrated = false;
 const listeners = new Set<() => void>();
 
@@ -179,8 +187,12 @@ function getSnapshot(): LocalStoreState {
   return cachedState;
 }
 
+function getServerSnapshot(): LocalStoreState {
+  return SERVER_SNAPSHOT;
+}
+
 export function useStickFlowStore(): LocalStoreState {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
 export function updatePreferences(patch: Partial<UserPreferences>): void {

@@ -1,8 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { FileMusic, Play, Plus, Save, Trash2, Upload } from "lucide-react";
-import { useMemo, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { FileMusic, Play, Save, Trash2, Upload } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
-import { PracticeStage } from "@/components/PracticeStage";
+import { NotationPreview } from "@/components/NotationStage";
+import { SectionBanner } from "@/components/SectionArt";
 import { StudioButton, StudioSegmented, StudioSlider } from "@/components/ui/primitives";
 import { parseMidiDrumBuffer } from "@/domain/parsers/midiParser";
 import { parseMusicXmlFileBuffer } from "@/domain/parsers/musicXmlParser";
@@ -64,6 +65,8 @@ interface GridCell {
 
 function LibraryEditorPage() {
   const store = useStickFlowStore();
+  const navigate = useNavigate();
+
   const [title, setTitle] = useState("My Custom Groove");
   const [mode, setMode] = useState<ScoreMode>("kit");
   const [bpm, setBpm] = useState(96);
@@ -88,9 +91,9 @@ function LibraryEditorPage() {
     "snare:12": { active: true, accent: true },
   }));
 
-  const [selectedPlayScore, setSelectedPlayScore] = useState<DrumScore | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const timeSignature =
     EDITOR_TIME_SIGS.find((t) => t.key === tsKey)?.value ?? EDITOR_TIME_SIGS[0]!.value;
@@ -125,9 +128,9 @@ function LibraryEditorPage() {
       }
     }
     return {
-      id: `custom-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${mode}-${tsKey}-${subdivision}-${bars}b`,
+      id: "editor-draft",
       title: title.trim() || "Custom Groove",
-      subtitle: `Custom Editor · ${tsKey} · ${bars} bar${bars > 1 ? "s" : ""} · ${bpm} BPM`,
+      subtitle: `Groove Studio · ${tsKey} · ${bars} bar${bars > 1 ? "s" : ""} · ${bpm} BPM`,
       mode,
       timeSignature,
       bars,
@@ -136,7 +139,7 @@ function LibraryEditorPage() {
       notes,
       tags: ["custom"],
     };
-  }, [bars, bpm, grid, mode, rows, stepBeats, steps, subdivision, timeSignature, title, tsKey]);
+  }, [bars, bpm, grid, mode, rows, stepBeats, steps, timeSignature, title, tsKey]);
 
   const toggleCell = (piece: DrumPiece, step: number) => {
     const key = `${piece}:${step}`;
@@ -161,6 +164,21 @@ function LibraryEditorPage() {
           hand: isFootPiece ? undefined : stickBrush,
         },
       };
+    });
+  };
+
+  const buildSavedScore = (): DrumScore => ({
+    ...editorScore,
+    id: `custom-${(title.trim() || "groove").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${mode}-${tsKey.replace("/", "-")}`,
+  });
+
+  const practiceCurrentGroove = () => {
+    const saved = buildSavedScore();
+    saveLocalCustomScore(saved, "editor");
+    void syncCustomScoreToConvex(saved, "editor").catch(() => undefined);
+    void navigate({
+      to: "/play",
+      search: { kind: "custom", id: saved.id, returnTo: "/library" },
     });
   };
 
@@ -193,293 +211,325 @@ function LibraryEditorPage() {
 
       saveLocalCustomScore(parsed, source);
       void syncCustomScoreToConvex(parsed, source).catch(() => undefined);
-      setSelectedPlayScore(parsed);
       setImportSuccess(
-        `Imported "${parsed.title}" (${parsed.bars} bars, ${parsed.notes.length} notes)!`,
+        `Imported "${parsed.title}" (${parsed.bars} bars, ${parsed.notes.length} notes).`,
       );
+      void navigate({
+        to: "/play",
+        search: { kind: "custom", id: parsed.id, returnTo: "/library" },
+      });
     } catch (err) {
       setImportError(err instanceof Error ? err.message : "Failed to import score");
     }
   };
 
-  const activeStageScore = selectedPlayScore ?? editorScore;
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-[var(--sf-text)]">
-            Groove Grid Editor &amp; Score Import
-          </h1>
-          <p className="text-sm text-[var(--sf-muted)]">
-            Build custom drum kit grooves or snare exercises, or import MIDI (
-            <code className="font-mono text-xs">.mid</code>) and MusicXML (
-            <code className="font-mono text-xs">.xml</code> /{" "}
-            <code className="font-mono text-xs">.mxl</code>) percussion transcriptions.
-          </p>
-        </div>
-
-        <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--sf-accent)] text-[var(--sf-accent-ink)] text-sm font-semibold cursor-pointer hover:brightness-110 transition">
-          <Upload className="h-4 w-4" />
-          Import .MID / .XML / .MXL
-          <input
-            type="file"
-            accept=".mid,.midi,.xml,.musicxml,.mxl"
-            onChange={(e) => void handleFileImport(e)}
-            className="hidden"
-          />
-        </label>
-      </div>
-
-      {importError ? (
-        <div className="rounded-xl bg-red-500/10 border border-red-500/40 px-4 py-3 text-xs text-red-300">
-          {importError}
-        </div>
-      ) : null}
-      {importSuccess ? (
-        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-300">
-          {importSuccess}
-        </div>
-      ) : null}
-
-      <section className="sf-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              aria-label="Pattern title"
-              className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-1.5 text-sm font-semibold w-48"
-            />
-            <StudioSegmented
-              ariaLabel="Editor mode"
-              value={mode}
-              onValueChange={setMode}
-              options={[
-                { value: "kit", label: "Full Kit" },
-                { value: "snare", label: "Snare / Pad" },
-              ]}
-            />
-            <StudioSegmented
-              ariaLabel="Editor time signature"
-              value={tsKey}
-              onValueChange={setTsKey}
-              options={EDITOR_TIME_SIGS.map((t) => ({ value: t.key, label: t.key }))}
-            />
-            <StudioSegmented
-              ariaLabel="Grid subdivision"
-              value={subdivision}
-              onValueChange={setSubdivision}
-              options={[
-                { value: "16", label: "16ths" },
-                { value: "8", label: "8ths" },
-              ]}
-            />
-            <StudioSegmented
-              ariaLabel="Editor bar count"
-              value={String(bars)}
-              onValueChange={(v) => setBars(Number(v) as 1 | 2)}
-              options={[
-                { value: "1", label: "1 Bar" },
-                { value: "2", label: "2 Bars" },
-              ]}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <StudioSegmented<StrokeBrush>
-              ariaLabel="Stroke articulation brush"
-              value={brush}
-              onValueChange={setBrush}
-              options={[
-                { value: "normal", label: "Normal" },
-                { value: "accent", label: "Accent >" },
-                { value: "flam", label: "Flam" },
-                { value: "drag", label: "Drag" },
-              ]}
-            />
-            <StudioSegmented<Hand>
-              ariaLabel="Sticking brush hand"
-              value={stickBrush}
-              onValueChange={setStickBrush}
-              options={[
-                { value: "R", label: "R Hand" },
-                { value: "L", label: "L Hand" },
-              ]}
-            />
-            <StudioButton size="sm" variant="ghost" onClick={() => setGrid({})}>
-              Clear Grid
-            </StudioButton>
+      <SectionBanner
+        tone="library"
+        title="Groove Studio"
+        subtitle="Write custom kit grooves or snare exercises, or import real MIDI and MusicXML drum charts."
+        actions={
+          <>
             <StudioButton
-              size="sm"
               variant="primary"
-              onClick={() => {
-                saveLocalCustomScore(editorScore, "editor");
-                void syncCustomScoreToConvex(editorScore, "editor").catch(() => undefined);
-                setSelectedPlayScore(editorScore);
-                setImportSuccess(`Saved "${editorScore.title}" to your Library.`);
-              }}
+              size="md"
+              onClick={() => fileInputRef.current?.click()}
             >
-              <Save className="h-3.5 w-3.5" /> Save to Library
+              <Upload className="h-4 w-4" />
+              Import .MID / MusicXML
             </StudioButton>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".mid,.midi,.xml,.musicxml,.mxl"
+              onChange={(e) => void handleFileImport(e)}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+            />
+          </>
+        }
+      />
+
+      <div className="max-w-6xl mx-auto px-4 md:px-10 space-y-6">
+        {importError ? (
+          <div
+            className="rounded-xl px-4 py-3 text-sm font-bold"
+            style={{ backgroundColor: "var(--sf-miss-soft)", color: "var(--sf-miss)" }}
+          >
+            {importError}
           </div>
-        </div>
+        ) : null}
+        {importSuccess ? (
+          <div
+            className="rounded-xl px-4 py-3 text-sm font-bold"
+            style={{ backgroundColor: "var(--sf-perfect-soft)", color: "var(--sf-perfect)" }}
+          >
+            {importSuccess}
+          </div>
+        ) : null}
 
-        <div className="max-w-xs">
-          <StudioSlider
-            label="Pattern BPM"
-            value={bpm}
-            min={50}
-            max={200}
-            valueLabel={`${bpm} BPM`}
-            onChange={setBpm}
-          />
-        </div>
+        {/* Step Sequencer + Live Notation Preview */}
+        <section className="sf-card p-5 md:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                aria-label="Pattern title"
+                className="rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2 text-sm font-extrabold text-[var(--sf-text)] w-52"
+              />
+              <StudioSegmented
+                ariaLabel="Editor mode"
+                value={mode}
+                onValueChange={setMode}
+                options={[
+                  { value: "kit", label: "Full Kit" },
+                  { value: "snare", label: "Snare / Pad" },
+                ]}
+              />
+              <StudioSegmented
+                ariaLabel="Editor time signature"
+                value={tsKey}
+                onValueChange={setTsKey}
+                options={EDITOR_TIME_SIGS.map((t) => ({ value: t.key, label: t.key }))}
+              />
+              <StudioSegmented
+                ariaLabel="Grid subdivision"
+                value={subdivision}
+                onValueChange={setSubdivision}
+                options={[
+                  { value: "16", label: "16ths" },
+                  { value: "8", label: "8ths" },
+                ]}
+              />
+              <StudioSegmented
+                ariaLabel="Editor bar count"
+                value={String(bars)}
+                onValueChange={(v) => setBars(Number(v) as 1 | 2)}
+                options={[
+                  { value: "1", label: "1 Bar" },
+                  { value: "2", label: "2 Bars" },
+                ]}
+              />
+            </div>
 
-        <div className="overflow-x-auto pb-2">
-          <div className="min-w-[680px] space-y-1.5">
-            <div
-              className="grid gap-1 items-center"
-              style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(26px, 1fr))` }}
-            >
-              <span className="text-[11px] font-mono text-[var(--sf-muted)]">Count</span>
-              {Array.from({ length: steps }, (_, s) => {
-                const stepsPerBeat = Math.round(1 / stepBeats);
-                const beatInBar = Math.floor((s % stepsPerBar) / stepsPerBeat) + 1;
-                const subIdx = s % stepsPerBeat;
-                const subLabel =
-                  subdivision === "16"
-                    ? (["1", "e", "&", "a"][subIdx] ?? "")
-                    : subIdx === 0
-                      ? "1"
-                      : "&";
+            <div className="flex flex-wrap items-center gap-2">
+              <StudioButton variant="primary" size="md" onClick={practiceCurrentGroove}>
+                <Play className="h-4 w-4 fill-current" />
+                Practice Groove
+              </StudioButton>
+              <StudioButton
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  const saved = buildSavedScore();
+                  saveLocalCustomScore(saved, "editor");
+                  void syncCustomScoreToConvex(saved, "editor").catch(() => undefined);
+                  setImportSuccess(`Saved "${saved.title}" to your Library.`);
+                }}
+              >
+                <Save className="h-4 w-4" />
+                Save
+              </StudioButton>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <StudioSlider
+              label="Tempo (BPM)"
+              value={bpm}
+              min={50}
+              max={200}
+              valueLabel={`${bpm} BPM`}
+              onChange={setBpm}
+            />
+            <div className="flex flex-wrap items-center gap-2 md:col-span-2 md:justify-end">
+              <StudioSegmented<StrokeBrush>
+                ariaLabel="Stroke articulation brush"
+                value={brush}
+                onValueChange={setBrush}
+                options={[
+                  { value: "normal", label: "Normal" },
+                  { value: "accent", label: "Accent >" },
+                  { value: "flam", label: "Flam" },
+                  { value: "drag", label: "Drag" },
+                ]}
+              />
+              <StudioSegmented<Hand>
+                ariaLabel="Sticking brush hand"
+                value={stickBrush}
+                onValueChange={setStickBrush}
+                options={[
+                  { value: "R", label: "R Hand" },
+                  { value: "L", label: "L Hand" },
+                ]}
+              />
+              <StudioButton size="sm" variant="ghost" onClick={() => setGrid({})}>
+                Clear Grid
+              </StudioButton>
+            </div>
+          </div>
+
+          {/* Live Engraved Preview of the Grid Pattern */}
+          <div className="rounded-2xl border border-[var(--sf-border-subtle)] bg-[var(--sf-score-bg)] px-4 py-3">
+            <NotationPreview score={editorScore} maxBars={2} theme={store.preferences.theme} />
+          </div>
+
+          {/* Step Grid with clean horizontal scroll hint on small screens */}
+          <div className="overflow-x-auto pb-2">
+            <div className="min-w-[680px] space-y-1.5">
+              <div
+                className="grid gap-1 items-center"
+                style={{ gridTemplateColumns: `122px repeat(${steps}, minmax(26px, 1fr))` }}
+              >
+                <span className="text-xs font-mono font-bold text-[var(--sf-muted)]">Count</span>
+                {Array.from({ length: steps }, (_, s) => {
+                  const stepsPerBeat = Math.round(1 / stepBeats);
+                  const beatInBar = Math.floor((s % stepsPerBar) / stepsPerBeat) + 1;
+                  const subIdx = s % stepsPerBeat;
+                  const subLabel =
+                    subdivision === "16"
+                      ? (["1", "e", "&", "a"][subIdx] ?? "")
+                      : subIdx === 0
+                        ? "1"
+                        : "&";
+                  return (
+                    <span
+                      key={s}
+                      className={`text-center text-xs font-mono ${
+                        subIdx === 0
+                          ? "text-[var(--sf-text)] font-extrabold"
+                          : "text-[var(--sf-muted)] font-semibold"
+                      }`}
+                    >
+                      {subIdx === 0 ? beatInBar : subLabel}
+                    </span>
+                  );
+                })}
+              </div>
+
+              {rows.map((piece) => {
+                const meta = DRUM_PIECES[piece];
                 return (
-                  <span
-                    key={s}
-                    className={`text-center text-[10px] font-mono ${
-                      subIdx === 0 ? "text-[var(--sf-accent)] font-bold" : "text-[var(--sf-muted)]"
-                    }`}
+                  <div
+                    key={piece}
+                    className="grid gap-1 items-center"
+                    style={{ gridTemplateColumns: `122px repeat(${steps}, minmax(26px, 1fr))` }}
                   >
-                    {subIdx === 0 ? beatInBar : subLabel}
-                  </span>
+                    <span className="text-xs font-bold truncate pr-2 text-[var(--sf-text)]">
+                      {meta.label}
+                    </span>
+                    {Array.from({ length: steps }, (_, s) => {
+                      const cell = grid[`${piece}:${s}`];
+                      const marker =
+                        cell?.grace === "flam"
+                          ? "f"
+                          : cell?.grace === "drag"
+                            ? "d"
+                            : cell?.accent
+                              ? ">"
+                              : cell?.hand
+                                ? cell.hand
+                                : "•";
+                      const isDownbeat = s % Math.round(1 / stepBeats) === 0;
+                      const needsLightInk =
+                        piece === "tom-floor" ||
+                        piece === "tom-high" ||
+                        piece === "tom-mid" ||
+                        piece === "kick";
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          aria-label={`${meta.label} step ${s + 1}`}
+                          onClick={() => toggleCell(piece, s)}
+                          className="h-8 rounded-lg border text-xs font-extrabold transition cursor-pointer"
+                          style={{
+                            backgroundColor: cell?.active ? meta.color : "var(--sf-surface-2)",
+                            color: cell?.active
+                              ? needsLightInk
+                                ? "#ffffff"
+                                : "#0b0d12"
+                              : "transparent",
+                            borderColor:
+                              isDownbeat && !cell?.active
+                                ? "var(--sf-border)"
+                                : "var(--sf-border-subtle)",
+                          }}
+                        >
+                          {marker}
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>
+          </div>
+        </section>
 
-            {rows.map((piece) => {
-              const meta = DRUM_PIECES[piece];
-              return (
+        {/* Saved Library */}
+        <section className="sf-card p-5 md:p-6 space-y-4">
+          <h2 className="text-lg font-extrabold text-[var(--sf-text)] flex items-center gap-2">
+            <FileMusic className="h-5 w-5" style={{ color: "var(--sf-accent-text)" }} />
+            Saved Grooves &amp; Imported Scores ({store.customScores.length})
+          </h2>
+
+          {store.customScores.length === 0 ? (
+            <div className="sf-card-subtle py-8 px-4 text-center text-sm font-semibold text-[var(--sf-muted)]">
+              Save your groove above or import a{" "}
+              <code className="font-mono text-xs text-[var(--sf-text)]">.mid</code>,{" "}
+              <code className="font-mono text-xs text-[var(--sf-text)]">.xml</code>, or{" "}
+              <code className="font-mono text-xs text-[var(--sf-text)]">.mxl</code> file to build
+              your library.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {store.customScores.map((item) => (
                 <div
-                  key={piece}
-                  className="grid gap-1 items-center"
-                  style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(26px, 1fr))` }}
+                  key={item.score.id}
+                  className="sf-card-subtle p-4 flex items-center justify-between gap-3"
                 >
-                  <span className="text-xs font-medium truncate pr-2" style={{ color: meta.color }}>
-                    {meta.label}
-                  </span>
-                  {Array.from({ length: steps }, (_, s) => {
-                    const cell = grid[`${piece}:${s}`];
-                    const marker = cell?.grace === "flam"
-                      ? "f"
-                      : cell?.grace === "drag"
-                        ? "d"
-                        : cell?.accent
-                          ? ">"
-                          : cell?.hand
-                            ? cell.hand
-                            : "•";
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        aria-label={`${meta.label} step ${s + 1}`}
-                        onClick={() => toggleCell(piece, s)}
-                        className="h-7 rounded-md border text-[10px] font-bold transition cursor-pointer"
-                        style={{
-                          backgroundColor: cell?.active ? meta.color : "var(--sf-surface-2)",
-                          color: cell?.active ? "#0b0d12" : "transparent",
-                          borderColor:
-                            s % Math.round(1 / stepBeats) === 0 && !cell?.active
-                              ? "var(--sf-muted)"
-                              : "var(--sf-border)",
-                          opacity: cell?.active ? 1 : 0.75,
-                        }}
-                      >
-                        {marker}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-[var(--sf-text)]">
-            Interactive Practice Stage — {activeStageScore.title}
-          </h2>
-          {selectedPlayScore ? (
-            <StudioButton size="sm" variant="ghost" onClick={() => setSelectedPlayScore(null)}>
-              <Plus className="h-3.5 w-3.5" /> Back to Live Editor Pattern
-            </StudioButton>
-          ) : null}
-        </div>
-        <PracticeStage score={activeStageScore} />
-      </section>
-
-      <section className="sf-card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-[var(--sf-text)] flex items-center gap-2">
-            <FileMusic className="h-4 w-4 text-[var(--sf-accent)]" />
-            My Saved Grooves &amp; Imported Scores ({store.customScores.length})
-          </h2>
-        </div>
-
-        {store.customScores.length === 0 ? (
-          <p className="text-xs text-[var(--sf-muted)] py-4 text-center">
-            Save your pattern above or import a `.mid` / `.xml` / `.mxl` drum file to build your library.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {store.customScores.map((item) => (
-              <div
-                key={item.score.id}
-                className="sf-card-elevated p-3.5 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-[var(--sf-text)] truncate">
-                    {item.score.title}
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-[var(--sf-text)] truncate">
+                      {item.score.title}
+                    </div>
+                    <div className="text-xs font-mono text-[var(--sf-muted)] mt-0.5">
+                      {item.source.toUpperCase()} · {item.score.bars} bars · {item.score.bpm} BPM
+                    </div>
                   </div>
-                  <div className="text-[11px] font-mono text-[var(--sf-muted)]">
-                    {item.source.toUpperCase()} · {item.score.bars} bars · {item.score.bpm} BPM
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <StudioButton
+                      size="sm"
+                      variant="primary"
+                      onClick={() =>
+                        void navigate({
+                          to: "/play",
+                          search: { kind: "custom", id: item.score.id, returnTo: "/library" },
+                        })
+                      }
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Play
+                    </StudioButton>
+                    <StudioButton
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Delete saved score"
+                      onClick={() => deleteLocalCustomScore(item.score.id)}
+                    >
+                      <Trash2 className="h-4 w-4" style={{ color: "var(--sf-miss)" }} />
+                    </StudioButton>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <StudioButton
-                    size="sm"
-                    variant="primary"
-                    onClick={() => setSelectedPlayScore(item.score)}
-                  >
-                    <Play className="h-3 w-3" />
-                  </StudioButton>
-                  <StudioButton
-                    size="sm"
-                    variant="ghost"
-                    aria-label="Delete saved score"
-                    onClick={() => deleteLocalCustomScore(item.score.id)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-red-400" />
-                  </StudioButton>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

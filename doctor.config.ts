@@ -4,7 +4,8 @@ export default {
   ignore: {
     files: [
       "convex/**",
-      "src/routeTree.gen.ts"
+      "src/routeTree.gen.ts",
+      ".output/**"
     ]
   }
 } satisfies ReactDoctorConfig;

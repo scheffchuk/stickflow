@@ -1,18 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CalendarDays, Check, Copy, Share2, Trophy } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PracticeStage } from "@/components/PracticeStage";
 import { StudioButton, StudioSwitch } from "@/components/ui/primitives";
 import {
   buildDailyChallengeScore,
   generateSightReadingScore,
+  getDailyChallengeSpec,
   type RhythmLevel,
 } from "@/domain/generators";
 import type { ScoreMode } from "@/domain/score";
+import { isConvexConfigured } from "@/lib/auth";
+import { fetchDailyLeaderboardFromConvex } from "@/lib/convexSync";
 import {
   todayYmd,
   updatePreferences,
   useStickFlowStore,
+  type LocalDailyEntry,
 } from "@/storage/progressStore";
 
 interface DailySearchParams {
@@ -22,14 +26,29 @@ interface DailySearchParams {
   bpm?: number;
 }
 
+function parseBoundedInt(raw: unknown, min: number, max: number, fallback: number): number {
+  if (typeof raw === "string" && raw.trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
 export const Route = createFileRoute("/daily")({
   validateSearch: (search: Record<string, unknown>): DailySearchParams => {
-    const seed = Number(search.seed);
-    if (!Number.isFinite(seed) || search.seed === undefined) return {};
-    const level = Math.max(1, Math.min(8, Number(search.level ?? 2))) as RhythmLevel;
+    const rawSeed = search.seed;
+    if (
+      rawSeed === undefined ||
+      rawSeed === null ||
+      (typeof rawSeed === "string" && rawSeed.trim() === "")
+    ) {
+      return {};
+    }
+    const seed = Number(rawSeed);
+    if (!Number.isFinite(seed)) return {};
+    const level = parseBoundedInt(search.level, 1, 8, 2) as RhythmLevel;
     const mode: ScoreMode = search.mode === "kit" ? "kit" : "snare";
-    const bpm = Math.max(40, Math.min(220, Number(search.bpm ?? 96)));
-    return { seed, level, mode, bpm };
+    const bpm = parseBoundedInt(search.bpm, 40, 220, 96);
+    return { seed: Math.trunc(seed) >>> 0, level, mode, bpm };
   },
   component: DailyChallengePage,
 });
@@ -38,9 +57,24 @@ function DailyChallengePage() {
   const store = useStickFlowStore();
   const today = todayYmd();
   const [copied, setCopied] = useState(false);
+  const [cloudBoard, setCloudBoard] = useState<LocalDailyEntry[]>([]);
   const search = Route.useSearch();
 
   const isShared = search.seed !== undefined;
+  const dailySpec = useMemo(() => getDailyChallengeSpec(today), [today]);
+
+  useEffect(() => {
+    if (!isConvexConfigured()) return;
+    let cancelled = false;
+    void fetchDailyLeaderboardFromConvex(today)
+      .then((rows) => {
+        if (!cancelled) setCloudBoard(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [today]);
 
   const score = useMemo(() => {
     if (search.seed !== undefined) {
@@ -55,6 +89,7 @@ function DailyChallengePage() {
           bars: 8,
           bpm,
           timeSignature: { beats: 4, beatValue: 4 },
+          includeRests: true,
         }),
         title: `Friend Challenge · Level ${level} (${mode === "kit" ? "Kit" : "Snare"})`,
       };
@@ -62,25 +97,33 @@ function DailyChallengePage() {
     return buildDailyChallengeScore(today);
   }, [search.bpm, search.level, search.mode, search.seed, today]);
 
-  const todaysBoard = useMemo(
-    () =>
-      store.dailyLeaderboardLocal
-        .filter((e) => e.dateKey === today)
-        .sort((a, b) => b.accuracy - a.accuracy || b.bpm - a.bpm),
-    [store.dailyLeaderboardLocal, today],
-  );
+  const todaysBoard = useMemo(() => {
+    const merged = new Map<string, LocalDailyEntry>();
+    for (const row of cloudBoard) {
+      merged.set(`${row.displayName}|${row.inputLane}`, row);
+    }
+    for (const row of store.dailyLeaderboardLocal) {
+      if (row.dateKey !== today) continue;
+      const key = `${row.displayName}|${row.inputLane}`;
+      const existing = merged.get(key);
+      if (!existing || row.accuracy > existing.accuracy) {
+        merged.set(key, row);
+      }
+    }
+    return [...merged.values()].sort((a, b) => b.accuracy - a.accuracy || b.bpm - a.bpm);
+  }, [cloudBoard, store.dailyLeaderboardLocal, today]);
 
   const copyShareLink = async () => {
     if (typeof window === "undefined") return;
     const url = isShared
       ? window.location.href
-      : `${window.location.origin}/daily?seed=${today.replaceAll("-", "")}&level=3&mode=${score.mode}&bpm=${score.bpm}`;
+      : `${window.location.origin}/daily?seed=${dailySpec.seed}&level=${dailySpec.level}&mode=${dailySpec.mode}&bpm=${dailySpec.bpm}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard blocked in non-secure context
+      setCopied(false);
     }
   };
 
@@ -123,13 +166,14 @@ function DailyChallengePage() {
             Daily Leaderboard ({today})
           </h2>
           <span className="text-xs text-[var(--sf-muted)]">
-            Opt-in only · Syncs globally when connected to Convex
+            Strictly opt-in · Syncs globally when connected to Convex
           </span>
         </div>
 
         {todaysBoard.length === 0 ? (
           <p className="text-xs text-[var(--sf-muted)] py-4 text-center">
-            Complete today&apos;s 8-bar challenge above to post your score on the board.
+            Enable Opt-in Leaderboard above and complete today&apos;s 8-bar challenge to post your
+            score.
           </p>
         ) : (
           <div className="divide-y divide-[var(--sf-border)]">

@@ -83,5 +83,23 @@ describe("MIDI & MusicXML Percussion Parsers", () => {
     const buf = new TextEncoder().encode(xml).buffer;
     const fromBuf = await parseMusicXmlFileBuffer(buf, "backbeat.xml");
     expect(fromBuf.notes).toHaveLength(4);
+
+    const fileNameBytes = new TextEncoder().encode("score.xml");
+    const payloadBytes = new TextEncoder().encode(xml);
+    const zipBytes = new Uint8Array(30 + fileNameBytes.length + payloadBytes.length);
+    const zipView = new DataView(zipBytes.buffer);
+    zipView.setUint32(0, 0x04034b50, true);
+    zipView.setUint16(8, 0, true);
+    zipView.setUint32(18, payloadBytes.length, true);
+    zipView.setUint32(22, payloadBytes.length, true);
+    zipView.setUint16(26, fileNameBytes.length, true);
+    zipBytes.set(fileNameBytes, 30);
+    zipBytes.set(payloadBytes, 30 + fileNameBytes.length);
+    const fromMxl = await parseMusicXmlFileBuffer(zipBytes.buffer, "backbeat.mxl");
+    expect(fromMxl.notes).toHaveLength(4);
+
+    await expect(
+      parseMusicXmlFileBuffer(new ArrayBuffer(2 * 1024 * 1024 + 1), "huge.xml"),
+    ).rejects.toThrow();
   });
 });

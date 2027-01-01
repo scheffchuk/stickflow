@@ -222,7 +222,7 @@ export interface TransportScheduleOptions {
   loop: boolean;
   muteClickRange?: { startBeat: number; endBeat: number };
   onComplete?: () => void;
-  onLoopBar?: (barNumber: number) => void;
+  onCycleComplete?: (cycleIndex: number) => void;
   onGuideHit?: (note: DrumNote) => void;
 }
 
@@ -303,7 +303,7 @@ export class DrumAudioEngine {
         this.openHatGain.gain.setValueAtTime(this.openHatGain.gain.value, when);
         this.openHatGain.gain.exponentialRampToValueAtTime(0.001, when + 0.025);
       } catch {
-        // Ignore already-finished open hat envelope
+        this.openHatGain = null;
       }
     }
 
@@ -365,7 +365,7 @@ export class DrumAudioEngine {
     let nextClickBeat = -countInBeats;
     let nextNoteIdx = 0;
     let cycleIndex = 0;
-    let lastReportedBar = -1;
+    let completedCycles = 0;
     const lookaheadSec = 0.14;
 
     const scheduleTick = () => {
@@ -392,13 +392,6 @@ export class DrumAudioEngine {
           this.triggerClick(beatInBar === 0, beatTimeSec);
         }
 
-        if (!isCountIn && opts.onLoopBar) {
-          const currentBar = Math.floor(nextClickBeat / barBeats);
-          if (currentBar > lastReportedBar) {
-            lastReportedBar = currentBar;
-            opts.onLoopBar(currentBar + 1);
-          }
-        }
         nextClickBeat += 1;
       }
 
@@ -429,6 +422,11 @@ export class DrumAudioEngine {
         }
       }
 
+      if (opts.loop && totalPlaySec > 0 && now >= this.playStartSec + (completedCycles + 1) * totalPlaySec + 0.09) {
+        completedCycles += 1;
+        opts.onCycleComplete?.(completedCycles);
+      }
+
       if (!opts.loop && now > this.playStartSec + totalPlaySec + 0.25) {
         this.stop();
         opts.onComplete?.();
@@ -451,7 +449,7 @@ export class DrumAudioEngine {
       try {
         src.stop();
       } catch {
-        // Ignore already stopped buffer source
+        this.activeSources.delete(src);
       }
     }
     this.activeSources.clear();

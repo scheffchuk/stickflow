@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from "react";
 import {
+  DEFAULT_MIDI_HAND_MAP,
+  getMidiInputManager,
+  type MidiHandMap,
+} from "@/audio/midiInput";
+import {
   calculateTakeXp,
   recordPracticeMinutes,
   type UserProgressSnapshot,
 } from "@/domain/gamification";
 import type { PerformanceResult, TimingPreset } from "@/domain/grader";
-import type { DrumScore, InputLane, MidiPresetId } from "@/domain/score";
+import type { DrumScore, InputLane, MidiMap, MidiPresetId } from "@/domain/score";
 
 interface CustomStoredScore {
   score: DrumScore;
@@ -13,7 +18,7 @@ interface CustomStoredScore {
   updatedAt: number;
 }
 
-interface LocalDailyEntry {
+export interface LocalDailyEntry {
   dateKey: string;
   displayName: string;
   accuracy: number;
@@ -28,6 +33,10 @@ export interface UserPreferences {
   timingPreset: TimingPreset;
   latencyOffsetMs: number;
   midiPreset: MidiPresetId;
+  customMidiMap: MidiMap;
+  midiHandMap: MidiHandMap;
+  micThreshold: number;
+  micRefractoryMs: number;
   showBeginnerOverlay: boolean;
   showStickingLabels: boolean;
   showCountSyllables: boolean;
@@ -61,6 +70,7 @@ function createInitialState(): LocalStoreState {
         bestStreak: 0,
         streakFreezes: 0,
         lastPracticeDate: null,
+        todayDate: null,
         todayMinutes: 0,
         dailyGoalMinutes: 10,
       },
@@ -84,11 +94,15 @@ function createInitialState(): LocalStoreState {
       timingPreset: "normal",
       latencyOffsetMs: 0,
       midiPreset: "gm",
+      customMidiMap: {},
+      midiHandMap: { ...DEFAULT_MIDI_HAND_MAP },
+      micThreshold: 0.12,
+      micRefractoryMs: 55,
       showBeginnerOverlay: true,
       showStickingLabels: true,
       showCountSyllables: true,
       playGuideNotes: true,
-      leaderboardOptIn: true,
+      leaderboardOptIn: false,
     },
     customScores: [],
     dailyLeaderboardLocal: [],
@@ -110,7 +124,7 @@ function persist(state: LocalStoreState): void {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       document.documentElement.dataset.theme = state.preferences.theme;
     } catch {
-      // Ignore storage quota errors
+      document.documentElement.dataset.theme = state.preferences.theme;
     }
   }
   notify();
@@ -144,9 +158,15 @@ export function hydrateLocalStore(): LocalStoreState {
       };
     }
     document.documentElement.dataset.theme = cachedState.preferences.theme;
+    getMidiInputManager().hydrateMappings(
+      cachedState.preferences.midiPreset,
+      cachedState.preferences.customMidiMap,
+      cachedState.preferences.midiHandMap,
+    );
   } catch {
     cachedState = createInitialState();
   }
+  notify();
   return cachedState;
 }
 
@@ -165,9 +185,21 @@ export function useStickFlowStore(): LocalStoreState {
 
 export function updatePreferences(patch: Partial<UserPreferences>): void {
   const curr = hydrateLocalStore();
+  const nextPrefs = { ...curr.preferences, ...patch };
+  if (
+    patch.midiPreset !== undefined ||
+    patch.customMidiMap !== undefined ||
+    patch.midiHandMap !== undefined
+  ) {
+    getMidiInputManager().hydrateMappings(
+      nextPrefs.midiPreset,
+      nextPrefs.customMidiMap,
+      nextPrefs.midiHandMap,
+    );
+  }
   persist({
     ...curr,
-    preferences: { ...curr.preferences, ...patch },
+    preferences: nextPrefs,
   });
 }
 
@@ -182,6 +214,21 @@ export function updateDailyGoal(minutes: 5 | 10 | 15 | 30): void {
   });
 }
 
+export function evaluatePlacementAdvancement(
+  currentLevel: number,
+  placementStage: 1 | 2 | 3 | undefined,
+  accuracy: number,
+  bpm: number,
+  targetBpm: number,
+  minAccuracy = 85,
+): number {
+  if (!placementStage) return currentLevel;
+  if (accuracy >= minAccuracy && bpm >= targetBpm) {
+    return Math.max(currentLevel, placementStage);
+  }
+  return currentLevel;
+}
+
 export function recordScoredTake(options: {
   result: PerformanceResult;
   durationMinutes: number;
@@ -191,6 +238,8 @@ export function recordScoredTake(options: {
   rudimentId?: string;
   dailyDateKey?: string;
   placementStage?: 1 | 2 | 3;
+  placementTargetBpm?: number;
+  placementMinAccuracy?: number;
 }): { xpGained: number; newlyMastered: boolean } {
   const curr = hydrateLocalStore();
   const prev = curr.progress;
@@ -254,10 +303,14 @@ export function recordScoredTake(options: {
     }
   }
 
-  const nextPlacement =
-    options.placementStage && options.result.accuracy >= 85
-      ? Math.max(prev.placementLevel, options.placementStage)
-      : prev.placementLevel;
+  const nextPlacement = evaluatePlacementAdvancement(
+    prev.placementLevel,
+    options.placementStage,
+    options.result.accuracy,
+    options.result.bpm,
+    options.placementTargetBpm ?? 85,
+    options.placementMinAccuracy ?? 85,
+  );
 
   const nextStreak = recordPracticeMinutes(
     prev.streak,
@@ -320,6 +373,7 @@ export function saveLocalCustomScore(
   source: "editor" | "midi" | "musicxml",
 ): void {
   const curr = hydrateLocalStore();
+  const alreadyExists = curr.customScores.some((item) => item.score.id === score.id);
   const filtered = curr.customScores.filter((item) => item.score.id !== score.id);
   const nextList: CustomStoredScore[] = [
     { score, source, updatedAt: Date.now() },
@@ -331,9 +385,9 @@ export function saveLocalCustomScore(
     progress: {
       ...curr.progress,
       customPatternsCreated:
-        curr.progress.customPatternsCreated + (source === "editor" ? 1 : 0),
+        curr.progress.customPatternsCreated + (!alreadyExists && source === "editor" ? 1 : 0),
       importedScoresCount:
-        curr.progress.importedScoresCount + (source !== "editor" ? 1 : 0),
+        curr.progress.importedScoresCount + (!alreadyExists && source !== "editor" ? 1 : 0),
     },
   });
 }
@@ -343,6 +397,147 @@ export function deleteLocalCustomScore(scoreId: string): void {
   persist({
     ...curr,
     customScores: curr.customScores.filter((item) => item.score.id !== scoreId),
+  });
+}
+
+export function mergeCloudProgressIntoLocal(cloud: {
+  profile: {
+    displayName: string;
+    xp: number;
+    placementLevel: number;
+    dailyGoalMinutes: 5 | 10 | 15 | 30;
+    currentStreak: number;
+    bestStreak: number;
+    streakFreezes: number;
+    lastPracticeDate: string | null;
+    todayMinutes: number;
+    dropoutBestBars: number;
+    parrotClears: number;
+    polyrhythmStagesCleared: number;
+    customPatternsCreated: number;
+    importedScoresCount: number;
+    totalTakes: number;
+    sGradeTakes: number;
+    maxComboEver: number;
+    speedTrainerBumps: number;
+    leaderboardOptIn: boolean;
+    latencyOffsetMs: number;
+    timingPreset: TimingPreset;
+    theme: "dark" | "light";
+  } | null;
+  lessons: readonly {
+    lessonId: string;
+    bestAccuracy: number;
+    bestBpm: number;
+    mastered: boolean;
+    attempts: number;
+  }[];
+  rudiments: readonly {
+    rudimentId: string;
+    inputLane: InputLane;
+    bestBpm: number;
+    bestAccuracy: number;
+    attempts: number;
+  }[];
+  customScores: readonly {
+    scoreJson: string;
+    source: "editor" | "midi" | "musicxml";
+    updatedAt: number;
+  }[];
+  completedDailyDates: readonly string[];
+}): void {
+  const curr = hydrateLocalStore();
+  const p = cloud.profile;
+  const mergedLessons = { ...curr.progress.lessonProgress };
+  for (const l of cloud.lessons) {
+    const prev = mergedLessons[l.lessonId];
+    mergedLessons[l.lessonId] = {
+      bestAccuracy: Math.max(prev?.bestAccuracy ?? 0, l.bestAccuracy),
+      bestBpm: Math.max(prev?.bestBpm ?? 0, l.bestBpm),
+      mastered: Boolean(prev?.mastered || l.mastered),
+      attempts: Math.max(prev?.attempts ?? 0, l.attempts),
+    };
+  }
+
+  const mergedRudiments = { ...curr.progress.rudimentProgress };
+  for (const r of cloud.rudiments) {
+    const lanes = { ...mergedRudiments[r.rudimentId] };
+    const prev = lanes[r.inputLane];
+    lanes[r.inputLane] = {
+      bestBpm: Math.max(prev?.bestBpm ?? 0, r.bestBpm),
+      bestAccuracy: Math.max(prev?.bestAccuracy ?? 0, r.bestAccuracy),
+      attempts: Math.max(prev?.attempts ?? 0, r.attempts),
+    };
+    mergedRudiments[r.rudimentId] = lanes;
+  }
+
+  const scoreMap = new Map<string, CustomStoredScore>(
+    curr.customScores.map((c) => [c.score.id, c]),
+  );
+  for (const cs of cloud.customScores) {
+    try {
+      const parsed = JSON.parse(cs.scoreJson) as DrumScore;
+      if (parsed?.id && Array.isArray(parsed.notes)) {
+        const existing = scoreMap.get(parsed.id);
+        if (!existing || cs.updatedAt > existing.updatedAt) {
+          scoreMap.set(parsed.id, { score: parsed, source: cs.source, updatedAt: cs.updatedAt });
+        }
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  persist({
+    ...curr,
+    customScores: [...scoreMap.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    preferences: p
+      ? {
+          ...curr.preferences,
+          displayName: p.displayName || curr.preferences.displayName,
+          leaderboardOptIn: p.leaderboardOptIn,
+          latencyOffsetMs: p.latencyOffsetMs,
+          timingPreset: p.timingPreset,
+          theme: p.theme,
+        }
+      : curr.preferences,
+    progress: {
+      ...curr.progress,
+      xp: Math.max(curr.progress.xp, p?.xp ?? 0),
+      placementLevel: Math.max(curr.progress.placementLevel, p?.placementLevel ?? 0),
+      streak: {
+        ...curr.progress.streak,
+        dailyGoalMinutes: p?.dailyGoalMinutes ?? curr.progress.streak.dailyGoalMinutes,
+        currentStreak: Math.max(curr.progress.streak.currentStreak, p?.currentStreak ?? 0),
+        bestStreak: Math.max(curr.progress.streak.bestStreak, p?.bestStreak ?? 0),
+        streakFreezes: Math.max(curr.progress.streak.streakFreezes, p?.streakFreezes ?? 0),
+        lastPracticeDate: p?.lastPracticeDate ?? curr.progress.streak.lastPracticeDate,
+        todayMinutes: Math.max(curr.progress.streak.todayMinutes, p?.todayMinutes ?? 0),
+      },
+      lessonProgress: mergedLessons,
+      rudimentProgress: mergedRudiments,
+      completedDailyDates: [
+        ...new Set([...curr.progress.completedDailyDates, ...cloud.completedDailyDates]),
+      ],
+      dropoutBestBars: Math.max(curr.progress.dropoutBestBars, p?.dropoutBestBars ?? 0),
+      parrotClears: Math.max(curr.progress.parrotClears, p?.parrotClears ?? 0),
+      polyrhythmStagesCleared: Math.max(
+        curr.progress.polyrhythmStagesCleared,
+        p?.polyrhythmStagesCleared ?? 0,
+      ),
+      customPatternsCreated: Math.max(
+        curr.progress.customPatternsCreated,
+        p?.customPatternsCreated ?? 0,
+      ),
+      importedScoresCount: Math.max(
+        curr.progress.importedScoresCount,
+        p?.importedScoresCount ?? 0,
+      ),
+      totalTakes: Math.max(curr.progress.totalTakes, p?.totalTakes ?? 0),
+      sGradeTakes: Math.max(curr.progress.sGradeTakes, p?.sGradeTakes ?? 0),
+      maxComboEver: Math.max(curr.progress.maxComboEver, p?.maxComboEver ?? 0),
+      speedTrainerBumps: Math.max(curr.progress.speedTrainerBumps, p?.speedTrainerBumps ?? 0),
+    },
   });
 }
 

@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Check, Copy, Ear, Lock, RefreshCw, Share2, Timer } from "lucide-react";
+import { Check, Copy, Ear, Headphones, Lock, RefreshCw, Share2, Timer } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { PracticeStage } from "@/components/PracticeStage";
@@ -44,7 +44,15 @@ const TIME_SIGNATURES: readonly { key: string; label: string; value: TimeSignatu
   { key: "7/8", label: "7/8", value: { beats: 7, beatValue: 8 } },
 ];
 
-function DropoutDrillPanel({ maxSilentBars }: { maxSilentBars: number }) {
+type ParrotRevealView = "stop" | "bar" | "scroll";
+
+function DropoutDrillPanel({
+  maxSilentBars,
+  latencyOffsetMs,
+}: {
+  maxSilentBars: number;
+  latencyOffsetMs: number;
+}) {
   const [bpm, setBpm] = useState(96);
   const [silentBars, setSilentBars] = useState<number>(() => Math.min(4, maxSilentBars));
   const [running, setRunning] = useState(false);
@@ -53,14 +61,19 @@ function DropoutDrillPanel({ maxSilentBars }: { maxSilentBars: number }) {
 
   const tapTimesRef = useRef<number[]>([]);
   const startSecRef = useRef(0);
-  const timerRef = useRef<number | null>(null);
+  const silentTimerRef = useRef<number | null>(null);
+  const finishTimerRef = useRef<number | null>(null);
   const clickBars = 2;
 
   const stopDropout = useCallback(() => {
     getDrumAudioEngine().stop();
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
+    if (silentTimerRef.current !== null) {
+      window.clearTimeout(silentTimerRef.current);
+      silentTimerRef.current = null;
+    }
+    if (finishTimerRef.current !== null) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
     }
     setRunning(false);
   }, []);
@@ -87,23 +100,24 @@ function DropoutDrillPanel({ maxSilentBars }: { maxSilentBars: number }) {
     const silentStartMs = clickBars * 4 * secPerBeat * 1000;
     const totalMs = (clickBars + silentBars) * 4 * secPerBeat * 1000 + 350;
 
-    window.setTimeout(() => {
+    silentTimerRef.current = window.setTimeout(() => {
       setPhaseLabel(`CLICK MUTED! Keep steady pulse for ${silentBars} bars...`);
     }, silentStartMs);
 
-    timerRef.current = window.setTimeout(() => {
+    finishTimerRef.current = window.setTimeout(() => {
       const graded = gradeDropoutRun({
         bpm,
         clickBars,
         silentBars,
         tapTimesSec: tapTimesRef.current,
+        latencyOffsetMs,
       });
       setResult(graded);
       recordDropoutCompletion(silentBars, graded.passed);
       setRunning(false);
       setPhaseLabel(graded.passed ? "Internal clock locked!" : "Drifted outside bounds — try again!");
     }, totalMs);
-  }, [bpm, silentBars, stopDropout]);
+  }, [bpm, latencyOffsetMs, silentBars, stopDropout]);
 
   const registerTap = useCallback(() => {
     const engine = getDrumAudioEngine();
@@ -139,7 +153,9 @@ function DropoutDrillPanel({ maxSilentBars }: { maxSilentBars: number }) {
               Dropout — Internal Clock Trainer
             </h2>
             <p className="text-xs text-[var(--sf-muted)]">
-              Hear 2 bars of click, then keep tapping the quarter-note pulse in silence.
+              Hear 2 bars of click, then keep tapping the quarter-note pulse in silence (calibrated
+              with your {latencyOffsetMs >= 0 ? "+" : ""}
+              {latencyOffsetMs}ms offset).
             </p>
           </div>
           <div className="flex gap-2">
@@ -246,6 +262,176 @@ function DropoutDrillPanel({ maxSilentBars }: { maxSilentBars: number }) {
   );
 }
 
+function ParrotDrillPanel({
+  maxLevel,
+  kitUnlocked,
+}: {
+  maxLevel: number;
+  kitUnlocked: boolean;
+}) {
+  const [mode, setMode] = useState<ScoreMode>("snare");
+  const [level, setLevel] = useState<RhythmLevel>(1);
+  const [bars, setBars] = useState<1 | 2>(1);
+  const [seed, setSeed] = useState(777);
+  const [revealView, setRevealView] = useState<ParrotRevealView>("bar");
+  const [phase, setPhase] = useState<"listen" | "echo" | "revealed">("listen");
+  const [listening, setListening] = useState(false);
+
+  const score = useMemo(
+    () =>
+      buildParrotScore({
+        seed,
+        level,
+        mode,
+        bpm: 88,
+        bars,
+      }),
+    [bars, level, mode, seed],
+  );
+
+  const listenPhrase = () => {
+    const engine = getDrumAudioEngine();
+    engine.ensureContext();
+    setListening(true);
+    setPhase("listen");
+    engine.startTransport({
+      score,
+      bpm: score.bpm,
+      countInBars: 1,
+      playMetronome: true,
+      playGuideNotes: true,
+      loop: false,
+      onComplete: () => {
+        setListening(false);
+        setPhase("echo");
+      },
+    });
+  };
+
+  const hideNotation =
+    revealView === "stop" || (revealView === "bar" && phase !== "revealed");
+
+  return (
+    <div className="space-y-4">
+      <div className="sf-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 text-sm font-bold">
+              <Ear className="h-4 w-4 text-[var(--sf-accent)]" />
+              Rhythm Parrot (Call &amp; Response)
+            </div>
+            <StudioSegmented
+              ariaLabel="Parrot mode"
+              value={mode}
+              onValueChange={(next) => {
+                if (next === "kit" && !kitUnlocked) return;
+                setMode(next);
+                setPhase("listen");
+              }}
+              options={[
+                { value: "snare", label: "Snare Echo" },
+                {
+                  value: "kit",
+                  label: kitUnlocked ? "Kit Groove Echo" : "🔒 Kit Echo (Unit 2)",
+                },
+              ]}
+            />
+            <StudioSegmented
+              ariaLabel="Parrot bar count"
+              value={String(bars)}
+              onValueChange={(v) => {
+                setBars(Number(v) as 1 | 2);
+                setPhase("listen");
+              }}
+              options={[
+                { value: "1", label: "1 Bar" },
+                { value: "2", label: "2 Bars" },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <StudioSegmented<ParrotRevealView>
+              ariaLabel="Parrot reveal view"
+              value={revealView}
+              onValueChange={setRevealView}
+              options={[
+                { value: "stop", label: "Stop (Hidden)" },
+                { value: "bar", label: "Bar (Reveal After)" },
+                { value: "scroll", label: "Scroll (Peek)" },
+              ]}
+            />
+            <StudioButton
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setSeed((s) => s + 19);
+                setPhase("listen");
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> New Phrase
+            </StudioButton>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--sf-border)]">
+          <div className="flex flex-wrap gap-1.5">
+            {([1, 2, 3, 4, 5, 6, 7, 8] as RhythmLevel[]).map((l) => {
+              const locked = l > maxLevel;
+              return (
+                <button
+                  key={l}
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    setLevel(l);
+                    setPhase("listen");
+                  }}
+                  className={`px-2.5 py-1 rounded-md border text-xs font-mono ${
+                    locked
+                      ? "opacity-45 cursor-not-allowed border-[var(--sf-border)] text-[var(--sf-muted)]"
+                      : level === l
+                        ? "bg-[var(--sf-accent)] text-[var(--sf-accent-ink)] font-bold border-[var(--sf-accent)] cursor-pointer"
+                        : "bg-[var(--sf-surface-2)] border-[var(--sf-border)] text-[var(--sf-text)] cursor-pointer"
+                  }`}
+                >
+                  {locked ? `🔒 L${l}` : `L${l}`}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <StudioButton variant="primary" size="sm" disabled={listening} onClick={listenPhrase}>
+              <Headphones className="h-3.5 w-3.5" />
+              {listening ? "Listening..." : "1. Listen to Phrase"}
+            </StudioButton>
+            <span className="text-xs text-[var(--sf-muted)]">
+              {phase === "listen"
+                ? "Step 1: Listen first"
+                : phase === "echo"
+                  ? "Step 2: Press Play below to echo by ear (guide drums muted)"
+                  : "Phrase revealed!"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <PracticeStage
+        score={score}
+        hideNotation={hideNotation}
+        overrideGuideNotes={false}
+        onTakeComplete={(res) => {
+          setPhase("revealed");
+          if (res.accuracy >= 85) {
+            recordSpecialDrillCompletion("parrot");
+          }
+        }}
+      />
+    </div>
+  );
+}
+
 function DrillsPage() {
   const store = useStickFlowStore();
   const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
@@ -257,11 +443,6 @@ function DrillsPage() {
   const [srRests, setSrRests] = useState(true);
   const [srSeed, setSrSeed] = useState(1042);
   const [copiedLink, setCopiedLink] = useState(false);
-
-  const [parrotMode, setParrotMode] = useState<ScoreMode>("snare");
-  const [parrotLevel, setParrotLevel] = useState<RhythmLevel>(1);
-  const [parrotSeed, setParrotSeed] = useState(777);
-  const [parrotHideNotation, setParrotHideNotation] = useState(true);
 
   const [polyMode, setPolyMode] = useState<ScoreMode>("snare");
   const [polyRatio, setPolyRatio] = useState<PolyrhythmRatio>("3:2");
@@ -281,18 +462,6 @@ function DrillsPage() {
       includeRests: srRests,
     });
   }, [srSeed, srLevel, srMode, srBars, srTsKey, srRests]);
-
-  const parrotScore = useMemo(
-    () =>
-      buildParrotScore({
-        seed: parrotSeed,
-        level: parrotLevel,
-        mode: parrotMode,
-        bpm: 88,
-        bars: 1,
-      }),
-    [parrotSeed, parrotLevel, parrotMode],
-  );
 
   const polyScore = useMemo(
     () =>
@@ -314,7 +483,7 @@ function DrillsPage() {
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
-      // Ignore clipboard failure
+      setCopiedLink(false);
     }
   };
 
@@ -405,7 +574,6 @@ function DrillsPage() {
                     type="button"
                     disabled={locked}
                     onClick={() => setSrLevel(lvl.level)}
-                    title={locked ? `Unlock by mastering Unit ${lvl.requiredUnit}` : lvl.summary}
                     className={`rounded-lg border p-2 text-left transition ${
                       locked
                         ? "opacity-45 cursor-not-allowed border-[var(--sf-border)] bg-[var(--sf-surface-2)]/40"
@@ -419,7 +587,7 @@ function DrillsPage() {
                       {locked ? <Lock className="h-3 w-3" /> : null}
                     </div>
                     <div className="text-[10px] text-[var(--sf-muted)] line-clamp-2 mt-0.5">
-                      {lvl.summary}
+                      {locked ? `Unit ${lvl.requiredUnit} mastery` : lvl.summary}
                     </div>
                   </button>
                 );
@@ -431,67 +599,16 @@ function DrillsPage() {
         </StudioTabsPanel>
 
         <StudioTabsPanel value="dropout">
-          <DropoutDrillPanel maxSilentBars={unlocks.maxDropoutBars} />
+          <DropoutDrillPanel
+            maxSilentBars={unlocks.maxDropoutBars}
+            latencyOffsetMs={store.preferences.latencyOffsetMs}
+          />
         </StudioTabsPanel>
 
-        <StudioTabsPanel value="parrot" className="space-y-4">
-          <div className="sf-card p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Ear className="h-4 w-4 text-[var(--sf-accent)]" />
-                Rhythm Parrot (Call &amp; Response)
-              </div>
-              <StudioSegmented
-                ariaLabel="Parrot mode"
-                value={parrotMode}
-                onValueChange={(next) => {
-                  if (next === "kit" && !unlocks.parrotKitUnlocked) return;
-                  setParrotMode(next);
-                }}
-                options={[
-                  { value: "snare", label: "Snare Echo" },
-                  {
-                    value: "kit",
-                    label: unlocks.parrotKitUnlocked ? "Kit Groove Echo" : "🔒 Kit Echo (Unit 2)",
-                  },
-                ]}
-              />
-              <StudioSegmented
-                ariaLabel="Parrot level"
-                value={String(parrotLevel)}
-                onValueChange={(v) => setParrotLevel(Number(v) as RhythmLevel)}
-                options={[1, 2, 3, 4].map((l) => ({
-                  value: String(l),
-                  label: `L${l}`,
-                }))}
-              />
-            </div>
-
-            <div className="flex items-center gap-3">
-              <StudioSwitch
-                label="Hide Notation (By Ear)"
-                checked={parrotHideNotation}
-                onCheckedChange={setParrotHideNotation}
-              />
-              <StudioButton
-                size="sm"
-                variant="secondary"
-                onClick={() => setParrotSeed((s) => s + 19)}
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> New Phrase
-              </StudioButton>
-            </div>
-          </div>
-
-          <PracticeStage
-            score={parrotScore}
-            hideNotation={parrotHideNotation}
-            onTakeComplete={(res) => {
-              if (res.accuracy >= 85) {
-                recordSpecialDrillCompletion("parrot");
-                setParrotHideNotation(false);
-              }
-            }}
+        <StudioTabsPanel value="parrot">
+          <ParrotDrillPanel
+            maxLevel={unlocks.maxSightReadingLevel}
+            kitUnlocked={unlocks.parrotKitUnlocked}
           />
         </StudioTabsPanel>
 

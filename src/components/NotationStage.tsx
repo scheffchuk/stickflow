@@ -16,11 +16,16 @@ export interface LiveFeedbackBanner {
   key: number;
 }
 
+interface BarLayoutSpan {
+  startBeat: number;
+  endBeat: number;
+  startX: number;
+  endX: number;
+}
+
 interface NotationStageProps {
   score: DrumScore;
-  bpm: number;
   currentBeat: number;
-  isPlaying: boolean;
   showBeginnerOverlay: boolean;
   showStickingLabels: boolean;
   showCountSyllables: boolean;
@@ -59,6 +64,32 @@ function verdictColor(verdict: NoteVerdictKind): string {
   }
 }
 
+function beatToLayoutX(
+  beat: number,
+  spans: readonly BarLayoutSpan[],
+  barBeats: number,
+  barWidth: number,
+): number {
+  if (spans.length === 0) return PLAYHEAD_X + beat * (barWidth / Math.max(1, barBeats));
+  const first = spans[0]!;
+  if (beat < 0) {
+    const pxPerBeat = (first.endX - first.startX) / Math.max(1, first.endBeat - first.startBeat);
+    return first.startX + beat * pxPerBeat;
+  }
+  for (const span of spans) {
+    if (beat <= span.endBeat + 1e-4) {
+      const ratio = Math.max(
+        0,
+        Math.min(1, (beat - span.startBeat) / Math.max(0.01, span.endBeat - span.startBeat)),
+      );
+      return span.startX + ratio * (span.endX - span.startX);
+    }
+  }
+  const last = spans[spans.length - 1]!;
+  const pxPerBeat = (last.endX - last.startX) / Math.max(1, last.endBeat - last.startBeat);
+  return last.endX + (beat - last.endBeat) * pxPerBeat;
+}
+
 export function NotationStage({
   score,
   currentBeat,
@@ -71,7 +102,10 @@ export function NotationStage({
   theme,
 }: NotationStageProps) {
   const [noteXMap, setNoteXMap] = useState<Record<string, number>>({});
+  const [barSpans, setBarSpans] = useState<BarLayoutSpan[]>([]);
+  const [renderError, setRenderError] = useState<string | null>(null);
   const vexHostRef = useRef<HTMLDivElement | null>(null);
+
   const barBeats = beatsPerMeasure(score.timeSignature);
   const totalScoreBeats = totalBeats(score);
   const barWidth = Math.max(260, Math.round(barBeats * PIXELS_PER_BEAT));
@@ -90,172 +124,189 @@ export function NotationStage({
     if (!host || hideNotation) return;
     let cancelled = false;
 
-    void import("vexflow").then(
-      ({
-        Annotation,
-        Articulation,
-        Beam,
-        Formatter,
-        GraceNote,
-        GraceNoteGroup,
-        Renderer,
-        Stave,
-        StaveNote,
-        Voice,
-      }) => {
-        if (cancelled) return;
-        host.innerHTML = "";
+    void import("vexflow")
+      .then(
+        ({
+          Annotation,
+          Articulation,
+          Beam,
+          Formatter,
+          GraceNote,
+          GraceNoteGroup,
+          Renderer,
+          Stave,
+          StaveNote,
+          Voice,
+        }) => {
+          if (cancelled) return;
+          host.innerHTML = "";
+          setRenderError(null);
 
-        const inkColor = theme === "dark" ? "#e5ebf5" : "#141821";
-        const lineColor = theme === "dark" ? "#475569" : "#64748b";
-        const stageHeight = score.mode === "kit" ? 196 : 158;
+          const inkColor = theme === "dark" ? "#e5ebf5" : "#141821";
+          const lineColor = theme === "dark" ? "#475569" : "#64748b";
+          const stageHeight = score.mode === "kit" ? 196 : 158;
 
-        const renderer = new Renderer(host, Renderer.Backends.SVG);
-        renderer.resize(totalWidth, stageHeight);
-        const context = renderer.getContext();
-        context.setFillStyle(inkColor);
-        context.setStrokeStyle(inkColor);
+          const renderer = new Renderer(host, Renderer.Backends.SVG);
+          renderer.resize(totalWidth, stageHeight);
+          const context = renderer.getContext();
+          context.setFillStyle(inkColor);
+          context.setStrokeStyle(inkColor);
 
-        const measuredX: Record<string, number> = {};
-        for (let barIdx = 0; barIdx < score.bars; barIdx++) {
-          const x = PLAYHEAD_X + barIdx * barWidth;
-          const y = score.mode === "kit" ? 36 : 24;
-          const stave = new Stave(x, y, barWidth);
-          if (score.mode === "snare") {
-            stave.setConfigForLines([
-              { visible: false },
-              { visible: false },
-              { visible: true },
-              { visible: false },
-              { visible: false },
-            ]);
-          }
-          if (barIdx === 0) {
-            stave.addClef("percussion");
-            stave.addTimeSignature(`${score.timeSignature.beats}/${score.timeSignature.beatValue}`);
-          }
-          stave.setStyle({ strokeStyle: lineColor, fillStyle: lineColor });
-          stave.setContext(context).draw();
+          const measuredX: Record<string, number> = {};
+          const measuredSpans: BarLayoutSpan[] = [];
 
-          const barStart = barIdx * barBeats;
-          const barEnd = barStart + barBeats;
-          const barNotes = score.notes.filter(
-            (n) => n.beat >= barStart - 1e-4 && n.beat < barEnd - 1e-4,
-          );
+          for (let barIdx = 0; barIdx < score.bars; barIdx++) {
+            const x = PLAYHEAD_X + barIdx * barWidth;
+            const y = score.mode === "kit" ? 36 : 24;
+            const stave = new Stave(x, y, barWidth);
+            if (score.mode === "snare") {
+              stave.setConfigForLines([
+                { visible: false },
+                { visible: false },
+                { visible: true },
+                { visible: false },
+                { visible: false },
+              ]);
+            }
+            if (barIdx === 0) {
+              stave.addClef("percussion");
+              stave.addTimeSignature(`${score.timeSignature.beats}/${score.timeSignature.beatValue}`);
+            }
+            stave.setStyle({ strokeStyle: lineColor, fillStyle: lineColor });
+            stave.setContext(context).draw();
 
-          const grouped = new Map<number, DrumNote[]>();
-          for (const n of barNotes) {
-            const key = Math.round((n.beat - barStart) * 1000) / 1000;
-            const list = grouped.get(key) ?? [];
-            list.push(n);
-            grouped.set(key, list);
-          }
+            const barStart = barIdx * barBeats;
+            const barEnd = barStart + barBeats;
+            measuredSpans.push({
+              startBeat: barStart,
+              endBeat: barEnd,
+              startX: stave.getNoteStartX() + 10,
+              endX: stave.getNoteEndX(),
+            });
 
-          const sortedBeats = [...grouped.keys()].sort((a, b) => a - b);
-          const vexNotes: InstanceType<typeof StaveNote>[] = [];
-          const chordGroups: { vexNote: InstanceType<typeof StaveNote>; notes: DrumNote[] }[] = [];
+            const barNotes = score.notes.filter(
+              (n) => n.beat >= barStart - 1e-4 && n.beat < barEnd - 1e-4,
+            );
 
-          if (sortedBeats.length === 0) {
-            const rest = new StaveNote({ keys: ["b/4"], duration: "wr" });
-            rest.setStyle({ fillStyle: lineColor, strokeStyle: lineColor });
-            vexNotes.push(rest);
-          } else {
-            let cursor = 0;
-            for (let i = 0; i < sortedBeats.length; i++) {
-              const beatOffset = sortedBeats[i]!;
-              if (beatOffset - cursor >= 0.24) {
-                const gap = beatOffset - cursor;
-                const restDur = `${durationToVex(gap)}r`;
-                const restNote = new StaveNote({ keys: ["b/4"], duration: restDur });
-                restNote.setStyle({ fillStyle: lineColor, strokeStyle: lineColor });
-                vexNotes.push(restNote);
-              }
+            const grouped = new Map<number, DrumNote[]>();
+            for (const n of barNotes) {
+              const key = Math.round((n.beat - barStart) * 1000) / 1000;
+              const list = grouped.get(key) ?? [];
+              list.push(n);
+              grouped.set(key, list);
+            }
 
-              const chord = grouped.get(beatOffset) ?? [];
-              const nextBeat = sortedBeats[i + 1] ?? barBeats;
-              const slotDur = Math.max(
-                0.125,
-                Math.min(chord[0]?.duration ?? 0.5, nextBeat - beatOffset),
-              );
-              const keys =
-                score.mode === "snare"
-                  ? ["b/4"]
-                  : [...new Set(chord.map((c) => DRUM_PIECES[c.piece].vexKey))];
-              const primary = chord[0]!;
-              const staveNote = new StaveNote({
-                keys,
-                duration: durationToVex(slotDur),
-                stemDirection:
-                  score.mode === "snare" ? 1 : DRUM_PIECES[primary.piece].stemDirection,
-              });
+            const sortedBeats = [...grouped.keys()].sort((a, b) => a - b);
+            const vexNotes: InstanceType<typeof StaveNote>[] = [];
+            const chordGroups: { vexNote: InstanceType<typeof StaveNote>; notes: DrumNote[] }[] = [];
 
-              const ev = chord.map((c) => evalMap.get(c.id)).find(Boolean);
-              const noteColor = ev
-                ? verdictColor(ev.verdict)
-                : showBeginnerOverlay
-                  ? DRUM_PIECES[primary.piece].color
-                  : inkColor;
-              staveNote.setStyle({ fillStyle: noteColor, strokeStyle: noteColor });
+            if (sortedBeats.length === 0) {
+              const rest = new StaveNote({ keys: ["b/4"], duration: "wr" });
+              rest.setStyle({ fillStyle: lineColor, strokeStyle: lineColor });
+              vexNotes.push(rest);
+            } else {
+              let cursor = 0;
+              for (let i = 0; i < sortedBeats.length; i++) {
+                const beatOffset = sortedBeats[i]!;
+                if (beatOffset - cursor >= 0.24) {
+                  const gap = beatOffset - cursor;
+                  const restDur = `${durationToVex(gap)}r`;
+                  const restNote = new StaveNote({ keys: ["b/4"], duration: restDur });
+                  restNote.setStyle({ fillStyle: lineColor, strokeStyle: lineColor });
+                  vexNotes.push(restNote);
+                }
 
-              if (chord.some((c) => c.accent)) {
-                staveNote.addModifier(new Articulation("a>").setPosition(3));
-              }
-              if (primary.grace === "flam" || primary.grace === "drag") {
-                const count = primary.grace === "drag" ? 2 : 1;
-                const gNotes = Array.from(
-                  { length: count },
-                  () => new GraceNote({ keys: ["b/4"], duration: "16", slash: true }),
+                const chord = grouped.get(beatOffset) ?? [];
+                const nextBeat = sortedBeats[i + 1] ?? barBeats;
+                const slotDur = Math.max(
+                  0.125,
+                  Math.min(chord[0]?.duration ?? 0.5, nextBeat - beatOffset),
                 );
-                staveNote.addModifier(new GraceNoteGroup(gNotes, true).beamNotes());
-              }
-              if (showStickingLabels && primary.hand) {
-                const ann = new Annotation(primary.hand)
-                  .setFont("Inter", 11, "700")
-                  .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
-                staveNote.addModifier(ann);
-              }
-              if (showCountSyllables && primary.syllable) {
-                const ann = new Annotation(primary.syllable)
-                  .setFont("Inter", 10, "500")
-                  .setVerticalJustification(Annotation.VerticalJustify.TOP);
-                staveNote.addModifier(ann);
-              }
+                const keys =
+                  score.mode === "snare"
+                    ? ["b/4"]
+                    : [...new Set(chord.map((c) => DRUM_PIECES[c.piece].vexKey))];
+                const primary = chord[0]!;
+                const staveNote = new StaveNote({
+                  keys,
+                  duration: durationToVex(slotDur),
+                  stemDirection:
+                    score.mode === "snare" ? 1 : DRUM_PIECES[primary.piece].stemDirection,
+                });
 
-              vexNotes.push(staveNote);
-              chordGroups.push({ vexNote: staveNote, notes: chord });
-              cursor = beatOffset + slotDur;
+                const ev = chord.map((c) => evalMap.get(c.id)).find(Boolean);
+                const noteColor = ev
+                  ? verdictColor(ev.verdict)
+                  : showBeginnerOverlay
+                    ? DRUM_PIECES[primary.piece].color
+                    : inkColor;
+                staveNote.setStyle({ fillStyle: noteColor, strokeStyle: noteColor });
+
+                if (chord.some((c) => c.accent)) {
+                  staveNote.addModifier(new Articulation("a>").setPosition(3));
+                }
+                if (primary.grace === "flam" || primary.grace === "drag") {
+                  const count = primary.grace === "drag" ? 2 : 1;
+                  const gNotes = Array.from(
+                    { length: count },
+                    () => new GraceNote({ keys: ["b/4"], duration: "16", slash: true }),
+                  );
+                  staveNote.addModifier(new GraceNoteGroup(gNotes, true).beamNotes());
+                }
+                if (showStickingLabels && primary.hand) {
+                  const ann = new Annotation(primary.hand)
+                    .setFont("Inter", 11, "700")
+                    .setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
+                  staveNote.addModifier(ann);
+                }
+                if (showCountSyllables && primary.syllable) {
+                  const ann = new Annotation(primary.syllable)
+                    .setFont("Inter", 10, "500")
+                    .setVerticalJustification(Annotation.VerticalJustify.TOP);
+                  staveNote.addModifier(ann);
+                }
+
+                vexNotes.push(staveNote);
+                chordGroups.push({ vexNote: staveNote, notes: chord });
+                cursor = beatOffset + slotDur;
+              }
+            }
+
+            try {
+              const voice = new Voice({
+                numBeats: score.timeSignature.beats,
+                beatValue: score.timeSignature.beatValue,
+              }).setStrict(false);
+              voice.addTickables(vexNotes);
+
+              const beams = Beam.generateBeams(vexNotes.filter((n) => !n.isRest()));
+              new Formatter()
+                .joinVoices([voice])
+                .format([voice], Math.max(120, barWidth - (barIdx === 0 ? 78 : 26)));
+              voice.draw(context, stave);
+              for (const beam of beams) {
+                beam.setStyle({ fillStyle: inkColor, strokeStyle: inkColor });
+                beam.setContext(context).draw();
+              }
+              for (const g of chordGroups) {
+                const absX = g.vexNote.getAbsoluteX();
+                for (const dn of g.notes) {
+                  measuredX[dn.id] = absX;
+                }
+              }
+            } catch (err) {
+              setRenderError(err instanceof Error ? err.message : "Unable to format bar notation");
             }
           }
-
-          try {
-            const voice = new Voice({
-              numBeats: score.timeSignature.beats,
-              beatValue: score.timeSignature.beatValue,
-            }).setStrict(false);
-            voice.addTickables(vexNotes);
-
-            const beams = Beam.generateBeams(vexNotes.filter((n) => !n.isRest()));
-            new Formatter()
-              .joinVoices([voice])
-              .format([voice], Math.max(120, barWidth - (barIdx === 0 ? 78 : 26)));
-            voice.draw(context, stave);
-            for (const beam of beams) {
-              beam.setStyle({ fillStyle: inkColor, strokeStyle: inkColor });
-              beam.setContext(context).draw();
-            }
-            for (const g of chordGroups) {
-              const absX = g.vexNote.getAbsoluteX();
-              for (const dn of g.notes) {
-                measuredX[dn.id] = absX;
-              }
-            }
-          } catch {
-            // Keep rendered stave cleanly on unusual partial measures
-          }
+          setNoteXMap(measuredX);
+          setBarSpans(measuredSpans);
+        },
+      )
+      .catch((err) => {
+        if (!cancelled) {
+          setRenderError(err instanceof Error ? err.message : "Unable to load VexFlow renderer");
         }
-        setNoteXMap(measuredX);
-      },
-    ).catch(() => undefined);
+      });
 
     return () => {
       cancelled = true;
@@ -273,7 +324,8 @@ export function NotationStage({
     hideNotation,
   ]);
 
-  const scrollOffsetPx = Math.max(-PLAYHEAD_X + 20, currentBeat * PIXELS_PER_BEAT);
+  const targetX = beatToLayoutX(currentBeat, barSpans, barBeats, barWidth);
+  const scrollOffsetPx = Math.max(-PLAYHEAD_X + 20, targetX - PLAYHEAD_X);
   const progressPct = Math.max(0, Math.min(100, (currentBeat / Math.max(1, totalScoreBeats)) * 100));
 
   return (
@@ -308,6 +360,12 @@ export function NotationStage({
         </div>
       </div>
 
+      {renderError ? (
+        <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/30">
+          Notation notice: {renderError}
+        </div>
+      ) : null}
+
       <div className="relative overflow-hidden" style={{ minHeight: score.mode === "kit" ? 210 : 172 }}>
         <div
           aria-hidden="true"
@@ -325,7 +383,7 @@ export function NotationStage({
               Listen &amp; Echo Mode — Notation Hidden
             </p>
             <p className="text-xs text-[var(--sf-muted)] mt-1">
-              Absorb the phrase by ear, then play it back when the count-in enters.
+              Absorb the phrase by ear, then play it back without guide audio.
             </p>
           </div>
         ) : (
@@ -351,7 +409,8 @@ export function NotationStage({
                     score.mode === "snare"
                       ? 0.5
                       : Math.max(0, KIT_LANES.indexOf(n.piece)) / Math.max(1, KIT_LANES.length - 1);
-                  const xPx = noteXMap[n.id] ?? PLAYHEAD_X + n.beat * PIXELS_PER_BEAT;
+                  const xPx =
+                    noteXMap[n.id] ?? beatToLayoutX(n.beat, barSpans, barBeats, barWidth);
                   const color = ev ? verdictColor(ev.verdict) : meta.color;
                   return (
                     <span

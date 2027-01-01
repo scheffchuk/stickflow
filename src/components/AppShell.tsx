@@ -17,6 +17,8 @@ import { useEffect, useState } from "react";
 import { AuthDialog } from "@/components/AuthDialog";
 import { StudioButton, StudioProgress } from "@/components/ui/primitives";
 import { getDrummerRank } from "@/domain/gamification";
+import { isConvexConfigured } from "@/lib/auth";
+import { syncGuestAndPullCloud } from "@/lib/convexSync";
 import {
   hydrateLocalStore,
   updatePreferences,
@@ -40,6 +42,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     hydrateLocalStore();
+    if (isConvexConfigured()) {
+      void syncGuestAndPullCloud().catch(() => undefined);
+    }
   }, []);
 
   const { rank, progressPct } = getDrummerRank(store.progress.xp);
@@ -134,10 +139,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <span className="font-black text-sm">StickFlow</span>
         </Link>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-mono text-amber-400 inline-flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-mono text-amber-400 inline-flex items-center gap-1 mr-1">
             <Flame className="h-3.5 w-3.5" /> {store.progress.streak.currentStreak}d
           </span>
+          <Link
+            to="/library"
+            aria-label="Editor and Import"
+            className="p-1.5 rounded-lg text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]"
+          >
+            <Library className="h-4 w-4" />
+          </Link>
+          <Link
+            to="/settings"
+            aria-label="Settings"
+            className="p-1.5 rounded-lg text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]"
+          >
+            <Settings className="h-4 w-4" />
+          </Link>
           <StudioButton
             size="sm"
             variant="ghost"

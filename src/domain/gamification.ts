@@ -68,6 +68,7 @@ export interface StreakState {
   bestStreak: number;
   streakFreezes: number;
   lastPracticeDate: string | null;
+  todayDate?: string | null;
   todayMinutes: number;
   dailyGoalMinutes: 5 | 10 | 15 | 30;
 }
@@ -84,17 +85,19 @@ export function recordPracticeMinutes(
   minutesAdded: number,
   todayYmd: string,
 ): StreakState {
-  const sameDay = streak.lastPracticeDate === todayYmd;
+  const activeDay = streak.todayDate ?? streak.lastPracticeDate;
+  const sameDay = activeDay === todayYmd;
   const prevTodayMinutes = sameDay ? streak.todayMinutes : 0;
   const nextTodayMinutes = Number((prevTodayMinutes + minutesAdded).toFixed(2));
+  const alreadyHitGoalToday = streak.lastPracticeDate === todayYmd;
   const justHitGoal =
-    prevTodayMinutes < streak.dailyGoalMinutes && nextTodayMinutes >= streak.dailyGoalMinutes;
+    !alreadyHitGoalToday && nextTodayMinutes >= streak.dailyGoalMinutes;
 
   if (!justHitGoal) {
     return {
       ...streak,
+      todayDate: todayYmd,
       todayMinutes: nextTodayMinutes,
-      lastPracticeDate: streak.lastPracticeDate ?? todayYmd,
     };
   }
 
@@ -127,6 +130,7 @@ export function recordPracticeMinutes(
     bestStreak: Math.max(streak.bestStreak, nextStreak),
     streakFreezes: nextFreezes,
     lastPracticeDate: todayYmd,
+    todayDate: todayYmd,
     todayMinutes: nextTodayMinutes,
   };
 }

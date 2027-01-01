@@ -1,4 +1,10 @@
-import { MIDI_PRESETS, type DrumPiece, type MidiMap, type MidiPresetId } from "@/domain/score";
+import {
+  MIDI_PRESETS,
+  type DrumPiece,
+  type Hand,
+  type MidiMap,
+  type MidiPresetId,
+} from "@/domain/score";
 
 export interface MidiDeviceInfo {
   id: string;
@@ -10,8 +16,17 @@ interface MidiHitPayload {
   noteNumber: number;
   velocity: number;
   piece: DrumPiece;
+  hand?: Hand;
   receivedAtMs: number;
 }
+
+export type MidiHandMap = Record<number, Hand>;
+
+export const DEFAULT_MIDI_HAND_MAP: MidiHandMap = {
+  37: "L",
+  38: "R",
+  40: "L",
+};
 
 type HitListener = (payload: MidiHitPayload) => void;
 type LearnListener = (noteNumber: number) => void;
@@ -20,6 +35,7 @@ type DevicesListener = (devices: MidiDeviceInfo[]) => void;
 export class MidiInputManager {
   private access: MIDIAccess | null = null;
   private midiMap: MidiMap = { ...MIDI_PRESETS.gm.map };
+  private handMap: MidiHandMap = { ...DEFAULT_MIDI_HAND_MAP };
   private hitListeners = new Set<HitListener>();
   private learnListener: LearnListener | null = null;
   private devicesListeners = new Set<DevicesListener>();
@@ -56,6 +72,11 @@ export class MidiInputManager {
     return list;
   }
 
+  hydrateMappings(preset: MidiPresetId, customMap?: MidiMap, handMap?: MidiHandMap): void {
+    this.midiMap = { ...MIDI_PRESETS[preset].map, ...customMap };
+    this.handMap = { ...DEFAULT_MIDI_HAND_MAP, ...handMap };
+  }
+
   setPreset(preset: MidiPresetId): void {
     this.midiMap = { ...MIDI_PRESETS[preset].map };
   }
@@ -64,8 +85,16 @@ export class MidiInputManager {
     this.midiMap = { ...this.midiMap, [noteNumber]: piece };
   }
 
+  setHandMapping(noteNumber: number, hand: Hand): void {
+    this.handMap = { ...this.handMap, [noteNumber]: hand };
+  }
+
   getMapping(): MidiMap {
     return { ...this.midiMap };
+  }
+
+  getHandMapping(): MidiHandMap {
+    return { ...this.handMap };
   }
 
   onHit(listener: HitListener): () => void {
@@ -114,6 +143,7 @@ export class MidiInputManager {
           noteNumber,
           velocity,
           piece,
+          hand: this.handMap[noteNumber],
           receivedAtMs: performance.now(),
         };
         for (const listener of this.hitListeners) listener(payload);

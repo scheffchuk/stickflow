@@ -28,6 +28,7 @@ export const Route = createFileRoute("/settings")({
 const LEARNABLE_PIECES: readonly DrumPiece[] = [
   "kick",
   "snare",
+  "snare-ghost",
   "snare-rimshot",
   "hihat-closed",
   "hihat-open",
@@ -46,7 +47,6 @@ function SettingsPage() {
 
   const [calibrating, setCalibrating] = useState(false);
   const [calibDeltas, setCalibDeltas] = useState<number[]>([]);
-  const calibStartRef = useRef(0);
   const calibBeatsRef = useRef<number[]>([]);
   const calibTimerRef = useRef<number | null>(null);
 
@@ -60,7 +60,9 @@ function SettingsPage() {
   );
   const [midiStatus, setMidiStatus] = useState<string>("Not connected");
   const [learningPiece, setLearningPiece] = useState<DrumPiece | null>(null);
+  const [learningHand, setLearningHand] = useState<"L" | "R" | null>(null);
   const [midiMap, setMidiMap] = useState(() => getMidiInputManager().getMapping());
+  const [handMap, setHandMap] = useState(() => getMidiInputManager().getHandMapping());
 
   useEffect(() => {
     const midi = getMidiInputManager();
@@ -85,7 +87,6 @@ function SettingsPage() {
     const startSec = ctx.currentTime + 0.15;
     const interval = 0.6;
     const beatTimes = Array.from({ length: 8 }, (_, i) => startSec + i * interval);
-    calibStartRef.current = startSec;
     calibBeatsRef.current = beatTimes;
     setCalibDeltas([]);
     setCalibrating(true);
@@ -141,12 +142,30 @@ function SettingsPage() {
   };
 
   const startLearn = (piece: DrumPiece) => {
+    setLearningHand(null);
     setLearningPiece(piece);
     getMidiInputManager().startMidiLearn((noteNumber) => {
       getMidiInputManager().setCustomMapping(noteNumber, piece);
-      setMidiMap(getMidiInputManager().getMapping());
+      const updated = getMidiInputManager().getMapping();
+      setMidiMap(updated);
+      updatePreferences({
+        customMidiMap: { ...prefs.customMidiMap, [noteNumber]: piece },
+      });
       setLearningPiece(null);
       setMidiStatus(`Mapped MIDI note ${noteNumber} → ${DRUM_PIECES[piece].label}`);
+    });
+  };
+
+  const startLearnHand = (hand: "L" | "R") => {
+    setLearningPiece(null);
+    setLearningHand(hand);
+    getMidiInputManager().startMidiLearn((noteNumber) => {
+      getMidiInputManager().setHandMapping(noteNumber, hand);
+      const updated = getMidiInputManager().getHandMapping();
+      setHandMap(updated);
+      updatePreferences({ midiHandMap: updated });
+      setLearningHand(null);
+      setMidiStatus(`Mapped MIDI note ${noteNumber} → ${hand} Hand Sticking`);
     });
   };
 
@@ -311,7 +330,7 @@ function SettingsPage() {
             ariaLabel="MIDI kit preset"
             value={prefs.midiPreset}
             onValueChange={(preset) => {
-              updatePreferences({ midiPreset: preset });
+              updatePreferences({ midiPreset: preset, customMidiMap: {} });
               getMidiInputManager().setPreset(preset);
               setMidiMap(getMidiInputManager().getMapping());
             }}
@@ -327,6 +346,42 @@ function SettingsPage() {
               Active: {midiDevices.map((d) => d.name).join(", ")}
             </span>
           ) : null}
+        </div>
+
+        <div className="sf-card-elevated p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <div className="font-semibold text-[var(--sf-text)]">
+              Dual-Pad Sticking Assignment (L / R Rudiments on E-Drums)
+            </div>
+            <div className="font-mono text-[11px] text-[var(--sf-muted)] mt-0.5">
+              L notes:{" "}
+              {Object.entries(handMap)
+                .filter(([, h]) => h === "L")
+                .map(([n]) => n)
+                .join(", ") || "—"}{" "}
+              · R notes:{" "}
+              {Object.entries(handMap)
+                .filter(([, h]) => h === "R")
+                .map(([n]) => n)
+                .join(", ") || "—"}
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <StudioButton
+              size="sm"
+              variant={learningHand === "L" ? "primary" : "secondary"}
+              onClick={() => startLearnHand("L")}
+            >
+              {learningHand === "L" ? "Hit Left Pad..." : "Learn Left (L)"}
+            </StudioButton>
+            <StudioButton
+              size="sm"
+              variant={learningHand === "R" ? "primary" : "secondary"}
+              onClick={() => startLearnHand("R")}
+            >
+              {learningHand === "R" ? "Hit Right Pad..." : "Learn Right (R)"}
+            </StudioButton>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">

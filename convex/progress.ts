@@ -5,7 +5,16 @@ import { authComponent } from "./auth";
 const MAX_SCORE_JSON_BYTES = 200_000;
 
 function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
+}
+
+function gradeFromAccuracy(accuracy: number): "S" | "A" | "B" | "C" | "TRY_AGAIN" {
+  if (accuracy >= 97) return "S";
+  if (accuracy >= 90) return "A";
+  if (accuracy >= 80) return "B";
+  if (accuracy >= 70) return "C";
+  return "TRY_AGAIN";
 }
 
 export const getMyProgress = query({
@@ -236,21 +245,22 @@ export const submitDailyScore = mutation({
     dateKey: v.string(),
     displayName: v.string(),
     accuracy: v.number(),
-    grade: v.union(
-      v.literal("S"),
-      v.literal("A"),
-      v.literal("B"),
-      v.literal("C"),
-      v.literal("TRY_AGAIN"),
-    ),
     bpm: v.number(),
     inputLane: v.union(v.literal("keys"), v.literal("midi"), v.literal("mic")),
   },
   handler: async (ctx, args) => {
-    const authUser = await authComponent.getAuthUser(ctx);
-    const userId = authUser._id;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(args.dateKey)) {
       throw new Error("Invalid daily date key");
+    }
+    const authUser = await authComponent.getAuthUser(ctx);
+    const userId = authUser._id;
+
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique();
+    if (!profile?.leaderboardOptIn) {
+      throw new Error("Daily leaderboard posting requires opt-in in Settings");
     }
 
     const existing = await ctx.db
@@ -258,14 +268,15 @@ export const submitDailyScore = mutation({
       .withIndex("by_user_date", (q) => q.eq("userId", userId).eq("dateKey", args.dateKey))
       .unique();
 
-    const boundedAcc = clamp(args.accuracy, 0, 100);
-    const boundedBpm = clamp(args.bpm, 20, 300);
+    const boundedAcc = Math.round(clamp(args.accuracy, 0, 100) * 10) / 10;
+    const boundedBpm = Math.round(clamp(args.bpm, 20, 300));
+    const computedGrade = gradeFromAccuracy(boundedAcc);
 
     if (existing) {
       if (boundedAcc > existing.accuracy) {
         await ctx.db.patch(existing._id, {
           accuracy: boundedAcc,
-          grade: args.grade,
+          grade: computedGrade,
           bpm: boundedBpm,
           inputLane: args.inputLane,
           displayName: args.displayName.trim().slice(0, 32) || "Drummer",
@@ -279,7 +290,7 @@ export const submitDailyScore = mutation({
       userId,
       displayName: args.displayName.trim().slice(0, 32) || "Drummer",
       accuracy: boundedAcc,
-      grade: args.grade,
+      grade: computedGrade,
       bpm: boundedBpm,
       inputLane: args.inputLane,
       createdAt: Date.now(),

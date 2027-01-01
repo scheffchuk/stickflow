@@ -76,6 +76,62 @@ function computeGrade(accuracy: number): TakeGrade {
   return "TRY_AGAIN";
 }
 
+export function wrapHitTimeForCycle(relSec: number, cycleSec: number): number {
+  if (cycleSec <= 0 || !Number.isFinite(cycleSec)) return relSec;
+  if (relSec < 0) return relSec;
+  return ((relSec % cycleSec) + cycleSec) % cycleSec;
+}
+
+export function classifySingleHit(
+  score: DrumScore,
+  hit: HitEvent,
+  options: {
+    bpm: number;
+    preset: TimingPreset;
+    latencyOffsetMs?: number;
+    enforceSticking?: boolean;
+  },
+): { verdict: NoteVerdictKind; offsetMs: number } | null {
+  const windows = TIMING_WINDOWS_MS[options.preset];
+  const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
+  const enforceSticking =
+    hit.inputLane !== "mic" && (options.enforceSticking ?? score.enforceSticking ?? false);
+
+  let closestDelta = Number.POSITIVE_INFINITY;
+  let closestNote = score.notes[0];
+  for (const note of score.notes) {
+    const expSec = beatToSeconds(note.beat, options.bpm, score.swing ?? 0);
+    const deltaMs = (hit.timeSec - latencySec - expSec) * 1000;
+    if (Math.abs(deltaMs) < Math.abs(closestDelta)) {
+      closestDelta = deltaMs;
+      closestNote = note;
+    }
+  }
+
+  if (!closestNote || Math.abs(closestDelta) > windows.window) return null;
+  const pieceOk =
+    hit.inputLane === "mic" ||
+    score.mode === "snare" ||
+    normalizePieceForComparison(hit.piece) === normalizePieceForComparison(closestNote.piece);
+  const handOk =
+    hit.inputLane === "mic" ||
+    !enforceSticking ||
+    !closestNote.hand ||
+    hit.hand === closestNote.hand;
+
+  const verdict: NoteVerdictKind = !pieceOk
+    ? "wrong-piece"
+    : !handOk
+      ? "wrong-hand"
+      : Math.abs(closestDelta) <= windows.perfect
+        ? "perfect"
+        : closestDelta < 0
+          ? "early"
+          : "late";
+
+  return { verdict, offsetMs: Math.round(closestDelta) };
+}
+
 export function gradePerformance(
   score: DrumScore,
   hits: readonly HitEvent[],
@@ -85,6 +141,7 @@ export function gradePerformance(
     inputLane: InputLane;
     latencyOffsetMs?: number;
     enforceSticking?: boolean;
+    wrapCycleSec?: number;
   },
 ): PerformanceResult {
   const bpm = options.bpm ?? score.bpm;
@@ -93,6 +150,12 @@ export function gradePerformance(
   const enforceSticking =
     options.inputLane !== "mic" && (options.enforceSticking ?? score.enforceSticking ?? false);
   const barBeats = beatsPerMeasure(score.timeSignature);
+  const cycleSec = options.wrapCycleSec ?? 0;
+
+  const normalizedHits =
+    cycleSec > 0
+      ? hits.map((h) => ({ ...h, timeSec: wrapHitTimeForCycle(h.timeSec, cycleSec) }))
+      : hits;
 
   const expected = score.notes.map((note) => ({
     note,
@@ -108,9 +171,9 @@ export function gradePerformance(
     let bestScore = Number.POSITIVE_INFINITY;
     let bestOffsetMs = 0;
 
-    for (let i = 0; i < hits.length; i++) {
+    for (let i = 0; i < normalizedHits.length; i++) {
       if (usedHitIndices.has(i)) continue;
-      const hit = hits[i];
+      const hit = normalizedHits[i];
       if (!hit) continue;
       const offsetMs = (hit.timeSec - latencySec - exp.expectedSec) * 1000;
       const absMs = Math.abs(offsetMs);
@@ -143,7 +206,7 @@ export function gradePerformance(
     }
 
     usedHitIndices.add(bestHitIdx);
-    const matchedHit = hits[bestHitIdx]!;
+    const matchedHit = normalizedHits[bestHitIdx]!;
     const roundedOffset = Math.round(bestOffsetMs);
     const pieceMatch =
       options.inputLane === "mic" ||
@@ -153,12 +216,7 @@ export function gradePerformance(
     let verdict: NoteVerdictKind;
     if (!pieceMatch) {
       verdict = "wrong-piece";
-    } else if (
-      enforceSticking &&
-      exp.note.hand &&
-      matchedHit.hand &&
-      matchedHit.hand !== exp.note.hand
-    ) {
+    } else if (enforceSticking && exp.note.hand && matchedHit.hand !== exp.note.hand) {
       verdict = "wrong-hand";
     } else if (Math.abs(bestOffsetMs) <= windows.perfect) {
       verdict = "perfect";
@@ -300,8 +358,10 @@ export function gradeDropoutRun(options: {
   silentBars: number;
   tapTimesSec: readonly number[];
   limitMs?: number;
+  latencyOffsetMs?: number;
 }): DropoutResult {
   const limitMs = options.limitMs ?? 70;
+  const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
   const secPerBeat = 60 / options.bpm;
   const startBeat = options.clickBars * 4;
   const silentBeats = options.silentBars * 4;
@@ -319,7 +379,7 @@ export function gradeDropoutRun(options: {
       if (used.has(t)) continue;
       const tapSec = options.tapTimesSec[t];
       if (tapSec === undefined) continue;
-      const driftMs = (tapSec - expectedSec) * 1000;
+      const driftMs = (tapSec - latencySec - expectedSec) * 1000;
       const absMs = Math.abs(driftMs);
       if (absMs < secPerBeat * 450 && absMs < bestAbs) {
         bestAbs = absMs;

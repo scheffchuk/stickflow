@@ -2,6 +2,7 @@ import { Cloud, Mail, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { StudioButton, StudioDialog } from "@/components/ui/primitives";
 import { authClient, isConvexConfigured } from "@/lib/auth";
+import { syncGuestAndPullCloud } from "@/lib/convexSync";
 import { buildConvexGuestSyncPayload, useStickFlowStore } from "@/storage/progressStore";
 
 export function AuthDialog({
@@ -60,7 +61,8 @@ export function AuthDialog({
       } else {
         await authClient.signIn.email({ email, password });
       }
-      setStatusMsg("Signed in! Syncing local progress to Convex...");
+      await syncGuestAndPullCloud();
+      setStatusMsg("Signed in and merged guest progress with Convex.");
       onOpenChange(false);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Authentication failed");

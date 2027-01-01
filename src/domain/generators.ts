@@ -235,19 +235,25 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
     const barStart = bar * barBeats;
 
     if (options.mode === "kit") {
-      const hhStep = options.level >= 4 ? 0.5 : options.level >= 2 ? 0.5 : 1;
-      for (let b = 0; b < barBeats - 1e-4; b += hhStep) {
+      const hhStep = options.level >= 2 ? 0.5 : 1;
+      const isTupletFillBar = options.level >= 6 && bar % 2 === 1 && barBeats >= 2;
+      const fillStartBeat = isTupletFillBar ? barBeats - 1 : barBeats;
+
+      for (let b = 0; b < fillStartBeat - 1e-4; b += hhStep) {
         notes.push({
           id: `sr-hh-${idCounter++}`,
           beat: Number((barStart + b).toFixed(4)),
           duration: hhStep,
-          piece: b === barBeats - hhStep && options.level >= 3 && rand() > 0.7 ? "hihat-open" : "hihat-closed",
+          piece:
+            b === fillStartBeat - hhStep && options.level >= 3 && rand() > 0.7
+              ? "hihat-open"
+              : "hihat-closed",
           hand: "R",
           syllable: getCountSyllable(b),
         });
       }
       if (barBeats >= 2) {
-        const backbeats = barBeats >= 4 ? [1, 3] : [1];
+        const backbeats = barBeats >= 4 ? (isTupletFillBar ? [1] : [1, 3]) : [1];
         for (const bb of backbeats) {
           notes.push({
             id: `sr-sn-${idCounter++}`,
@@ -265,9 +271,16 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
         duration: 0.5,
         piece: "kick",
       });
-      const kickSlots = options.level >= 4 ? [0.75, 1.5, 2, 2.5, 2.75, 3.5] : options.level >= 2 ? [1.5, 2, 2.5] : [2];
+      const kickSlots =
+        options.level >= 5
+          ? [0.75, 1.5, 2, 2.25, 2.75]
+          : options.level >= 4
+            ? [0.75, 1.5, 2, 2.5, 2.75, 3.5]
+            : options.level >= 2
+              ? [1.5, 2, 2.5]
+              : [2];
       for (const slot of kickSlots) {
-        if (slot < barBeats - 0.1 && rand() > 0.52) {
+        if (slot < fillStartBeat - 0.1 && rand() > 0.48) {
           notes.push({
             id: `sr-kk-${idCounter++}`,
             beat: Number((barStart + slot).toFixed(4)),
@@ -276,7 +289,7 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
           });
         }
       }
-      if (options.level >= 4 && rand() > 0.65 && barBeats >= 4) {
+      if (options.level >= 4 && rand() > 0.55 && barBeats >= 4) {
         notes.push({
           id: `sr-gh-${idCounter++}`,
           beat: Number((barStart + 1.75).toFixed(4)),
@@ -285,6 +298,35 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
           hand: "L",
           ghost: true,
         });
+      }
+      if (options.level >= 5 && !isTupletFillBar && barBeats >= 4) {
+        notes.push({
+          id: `sr-sync-${idCounter++}`,
+          beat: Number((barStart + 2.75).toFixed(4)),
+          duration: 0.25,
+          piece: "snare",
+          hand: "L",
+          accent: true,
+        });
+      }
+      if (isTupletFillBar) {
+        const actual = options.level === 6 ? 6 : options.level === 7 ? 5 : 7;
+        const normal = 4;
+        const groupId = `sr-kit-t-${bar}`;
+        const fillPieces = ["snare", "tom-high", "tom-mid", "tom-floor"] as const;
+        for (let k = 0; k < actual; k++) {
+          if (options.level === 8 && k === 3) continue;
+          const piece = fillPieces[Math.min(fillPieces.length - 1, Math.floor((k / actual) * fillPieces.length))]!;
+          notes.push({
+            id: `sr-kt-${idCounter++}`,
+            beat: Number((barStart + fillStartBeat + k / actual).toFixed(4)),
+            duration: 1 / actual,
+            piece,
+            hand: k % 2 === 0 ? "R" : "L",
+            accent: k === 0,
+            tuplet: { actual, normal, groupId },
+          });
+        }
       }
       continue;
     }
@@ -321,7 +363,7 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
 
   notes.sort((a, b) => a.beat - b.beat);
   return {
-    id: `sightreading-${options.mode}-l${options.level}-s${options.seed}`,
+    id: `sightreading-${options.mode}-l${options.level}-${options.timeSignature.beats}x${options.timeSignature.beatValue}-${options.bars}b-${includeRests ? "r" : "nr"}-s${options.seed}`,
     title: `${options.mode === "kit" ? "Kit Groove" : "Rhythm"} Sight-Reading · Level ${options.level}`,
     subtitle: `${options.timeSignature.beats}/${options.timeSignature.beatValue} · ${options.bars} bars`,
     mode: options.mode,
@@ -453,18 +495,31 @@ export function buildParrotScore(options: {
   };
 }
 
-export function buildDailyChallengeScore(dateKey: string): DrumScore {
+export interface DailyChallengeSpec {
+  dateKey: string;
+  seed: number;
+  level: RhythmLevel;
+  mode: ScoreMode;
+  bpm: number;
+}
+
+export function getDailyChallengeSpec(dateKey: string): DailyChallengeSpec {
   const seed = hashStringToSeed(`stickflow-daily-${dateKey}`);
   const dayParity = seed % 2;
   const mode: ScoreMode = dayParity === 0 ? "kit" : "snare";
   const level = ((seed % 4) + 2) as RhythmLevel;
   const bpm = 88 + (seed % 5) * 6;
+  return { dateKey, seed, level, mode, bpm };
+}
+
+export function buildDailyChallengeScore(dateKey: string): DrumScore {
+  const spec = getDailyChallengeSpec(dateKey);
   const generated = generateSightReadingScore({
-    seed,
-    level,
-    mode,
+    seed: spec.seed,
+    level: spec.level,
+    mode: spec.mode,
     bars: 8,
-    bpm,
+    bpm: spec.bpm,
     timeSignature: { beats: 4, beatValue: 4 },
     includeRests: true,
   });
@@ -473,7 +528,7 @@ export function buildDailyChallengeScore(dateKey: string): DrumScore {
     ...generated,
     id: `daily-${dateKey}`,
     title: `Daily Challenge · ${dateKey}`,
-    subtitle: `${mode === "kit" ? "Full Kit Groove" : "Snare Sight-Reading"} · Level ${level} · ${bpm} BPM`,
-    tags: ["daily", mode],
+    subtitle: `${spec.mode === "kit" ? "Full Kit Groove" : "Snare Sight-Reading"} · Level ${spec.level} · ${spec.bpm} BPM`,
+    tags: ["daily", spec.mode],
   };
 }

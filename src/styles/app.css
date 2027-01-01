@@ -74,18 +74,3 @@ body {
   border: 1px solid var(--sf-border);
   border-radius: 0.875rem;
 }
-
-@keyframes sf-hit-pulse {
-  0% {
-    transform: scale(0.94);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1.18);
-    opacity: 0;
-  }
-}
-
-.sf-hit-ring {
-  animation: sf-hit-pulse 240ms ease-out forwards;
-}

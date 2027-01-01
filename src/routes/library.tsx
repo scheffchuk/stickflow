@@ -7,13 +7,18 @@ import { StudioButton, StudioSegmented, StudioSlider } from "@/components/ui/pri
 import { parseMidiDrumBuffer } from "@/domain/parsers/midiParser";
 import { parseMusicXmlFileBuffer } from "@/domain/parsers/musicXmlParser";
 import {
+  beatsPerMeasure,
   DRUM_PIECES,
   getCountSyllable,
   type DrumNote,
   type DrumPiece,
   type DrumScore,
+  type GraceType,
+  type Hand,
   type ScoreMode,
+  type TimeSignature,
 } from "@/domain/score";
+import { syncCustomScoreToConvex } from "@/lib/convexSync";
 import {
   deleteLocalCustomScore,
   saveLocalCustomScore,
@@ -27,20 +32,34 @@ export const Route = createFileRoute("/library")({
 const EDITOR_ROWS: readonly DrumPiece[] = [
   "crash",
   "ride",
+  "ride-bell",
   "hihat-open",
   "hihat-closed",
   "tom-high",
   "tom-mid",
   "snare",
+  "snare-ghost",
+  "snare-rimshot",
   "tom-floor",
   "kick",
+  "hihat-pedal",
 ];
 
 const SNARE_ONLY_ROWS: readonly DrumPiece[] = ["snare"];
 
+const EDITOR_TIME_SIGS: readonly { key: string; value: TimeSignature }[] = [
+  { key: "4/4", value: { beats: 4, beatValue: 4 } },
+  { key: "3/4", value: { beats: 3, beatValue: 4 } },
+  { key: "6/8", value: { beats: 6, beatValue: 8 } },
+];
+
+type StrokeBrush = "normal" | "accent" | "flam" | "drag";
+
 interface GridCell {
   active: boolean;
   accent: boolean;
+  grace?: GraceType;
+  hand?: Hand;
 }
 
 function LibraryEditorPage() {
@@ -49,7 +68,10 @@ function LibraryEditorPage() {
   const [mode, setMode] = useState<ScoreMode>("kit");
   const [bpm, setBpm] = useState(96);
   const [bars, setBars] = useState<1 | 2>(1);
-  const [accentBrush, setAccentBrush] = useState(false);
+  const [tsKey, setTsKey] = useState("4/4");
+  const [subdivision, setSubdivision] = useState<"16" | "8">("16");
+  const [brush, setBrush] = useState<StrokeBrush>("normal");
+  const [stickBrush, setStickBrush] = useState<Hand>("R");
   const [grid, setGrid] = useState<Record<string, GridCell>>(() => ({
     "hihat-closed:0": { active: true, accent: false },
     "hihat-closed:2": { active: true, accent: false },
@@ -70,53 +92,70 @@ function LibraryEditorPage() {
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
 
-  const steps = bars * 16;
+  const timeSignature =
+    EDITOR_TIME_SIGS.find((t) => t.key === tsKey)?.value ?? EDITOR_TIME_SIGS[0]!.value;
+  const stepBeats = subdivision === "16" ? 0.25 : 0.5;
+  const stepsPerBar = Math.round(beatsPerMeasure(timeSignature) / stepBeats);
+  const steps = bars * stepsPerBar;
   const rows: readonly DrumPiece[] = mode === "snare" ? SNARE_ONLY_ROWS : EDITOR_ROWS;
 
   const editorScore = useMemo((): DrumScore => {
     const notes: DrumNote[] = [];
     let idx = 0;
+    const barBeats = beatsPerMeasure(timeSignature);
     for (let step = 0; step < steps; step++) {
-      const beat = step * 0.25;
+      const beat = Number((step * stepBeats).toFixed(4));
       for (const piece of rows) {
         const cell = grid[`${piece}:${step}`];
         if (!cell?.active) continue;
         notes.push({
           id: `ed-${idx++}`,
           beat,
-          duration: 0.25,
+          duration: stepBeats,
           piece,
-          hand: mode === "snare" ? (step % 2 === 0 ? "R" : "L") : undefined,
+          hand: mode === "snare" ? (cell.hand ?? (step % 2 === 0 ? "R" : "L")) : undefined,
           accent: cell.accent,
-          syllable: getCountSyllable(beat % 4),
+          ghost: piece === "snare-ghost",
+          grace: cell.grace,
+          syllable: getCountSyllable(beat % barBeats),
         });
       }
     }
     return {
-      id: `custom-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${bars}b`,
+      id: `custom-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${mode}-${tsKey}-${subdivision}-${bars}b`,
       title: title.trim() || "Custom Groove",
-      subtitle: `Custom Editor · ${bars} bar${bars > 1 ? "s" : ""} · ${bpm} BPM`,
+      subtitle: `Custom Editor · ${tsKey} · ${bars} bar${bars > 1 ? "s" : ""} · ${bpm} BPM`,
       mode,
-      timeSignature: { beats: 4, beatValue: 4 },
+      timeSignature,
       bars,
       bpm,
       enforceSticking: mode === "snare",
       notes,
       tags: ["custom"],
     };
-  }, [bars, bpm, grid, mode, rows, steps, title]);
+  }, [bars, bpm, grid, mode, rows, stepBeats, steps, subdivision, timeSignature, title, tsKey]);
 
   const toggleCell = (piece: DrumPiece, step: number) => {
     const key = `${piece}:${step}`;
     setGrid((prev) => {
       const curr = prev[key];
       const nextActive = !curr?.active;
+      const grace: GraceType | undefined =
+        brush === "flam" || brush === "drag" ? brush : undefined;
       if (nextActive) {
-        getDrumAudioEngine().triggerPiece(piece, { velocity: accentBrush ? 118 : 92 });
+        getDrumAudioEngine().triggerPiece(piece, {
+          velocity: brush === "accent" ? 118 : piece === "snare-ghost" ? 42 : 92,
+          grace,
+        });
       }
       return {
         ...prev,
-        [key]: { active: nextActive, accent: accentBrush },
+        [key]: {
+          active: nextActive,
+          accent: brush === "accent",
+          grace,
+          hand: mode === "snare" ? stickBrush : undefined,
+        },
       };
     });
   };
@@ -149,6 +188,7 @@ function LibraryEditorPage() {
       }
 
       saveLocalCustomScore(parsed, source);
+      void syncCustomScoreToConvex(parsed, source).catch(() => undefined);
       setSelectedPlayScore(parsed);
       setImportSuccess(
         `Imported "${parsed.title}" (${parsed.bars} bars, ${parsed.notes.length} notes)!`,
@@ -206,7 +246,7 @@ function LibraryEditorPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               aria-label="Pattern title"
-              className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-1.5 text-sm font-semibold w-52"
+              className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-1.5 text-sm font-semibold w-48"
             />
             <StudioSegmented
               ariaLabel="Editor mode"
@@ -215,6 +255,21 @@ function LibraryEditorPage() {
               options={[
                 { value: "kit", label: "Full Kit" },
                 { value: "snare", label: "Snare / Pad" },
+              ]}
+            />
+            <StudioSegmented
+              ariaLabel="Editor time signature"
+              value={tsKey}
+              onValueChange={setTsKey}
+              options={EDITOR_TIME_SIGS.map((t) => ({ value: t.key, label: t.key }))}
+            />
+            <StudioSegmented
+              ariaLabel="Grid subdivision"
+              value={subdivision}
+              onValueChange={setSubdivision}
+              options={[
+                { value: "16", label: "16ths" },
+                { value: "8", label: "8ths" },
               ]}
             />
             <StudioSegmented
@@ -229,13 +284,28 @@ function LibraryEditorPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <StudioButton
-              size="sm"
-              variant={accentBrush ? "primary" : "secondary"}
-              onClick={() => setAccentBrush((v) => !v)}
-            >
-              Accent Brush (&gt;)
-            </StudioButton>
+            <StudioSegmented<StrokeBrush>
+              ariaLabel="Stroke articulation brush"
+              value={brush}
+              onValueChange={setBrush}
+              options={[
+                { value: "normal", label: "Normal" },
+                { value: "accent", label: "Accent >" },
+                { value: "flam", label: "Flam" },
+                { value: "drag", label: "Drag" },
+              ]}
+            />
+            {mode === "snare" ? (
+              <StudioSegmented<Hand>
+                ariaLabel="Sticking brush hand"
+                value={stickBrush}
+                onValueChange={setStickBrush}
+                options={[
+                  { value: "R", label: "R Hand" },
+                  { value: "L", label: "L Hand" },
+                ]}
+              />
+            ) : null}
             <StudioButton size="sm" variant="ghost" onClick={() => setGrid({})}>
               Clear Grid
             </StudioButton>
@@ -244,6 +314,7 @@ function LibraryEditorPage() {
               variant="primary"
               onClick={() => {
                 saveLocalCustomScore(editorScore, "editor");
+                void syncCustomScoreToConvex(editorScore, "editor").catch(() => undefined);
                 setSelectedPlayScore(editorScore);
                 setImportSuccess(`Saved "${editorScore.title}" to your Library.`);
               }}
@@ -266,19 +337,29 @@ function LibraryEditorPage() {
 
         <div className="overflow-x-auto pb-2">
           <div className="min-w-[680px] space-y-1.5">
-            <div className="grid gap-1 items-center" style={{ gridTemplateColumns: `112px repeat(${steps}, minmax(26px, 1fr))` }}>
+            <div
+              className="grid gap-1 items-center"
+              style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(26px, 1fr))` }}
+            >
               <span className="text-[11px] font-mono text-[var(--sf-muted)]">Count</span>
               {Array.from({ length: steps }, (_, s) => {
-                const sub = ["1", "e", "&", "a"][s % 4] ?? "";
-                const beatNum = Math.floor((s % 16) / 4) + 1;
+                const stepsPerBeat = Math.round(1 / stepBeats);
+                const beatInBar = Math.floor((s % stepsPerBar) / stepsPerBeat) + 1;
+                const subIdx = s % stepsPerBeat;
+                const subLabel =
+                  subdivision === "16"
+                    ? (["1", "e", "&", "a"][subIdx] ?? "")
+                    : subIdx === 0
+                      ? "1"
+                      : "&";
                 return (
                   <span
                     key={s}
                     className={`text-center text-[10px] font-mono ${
-                      s % 4 === 0 ? "text-[var(--sf-accent)] font-bold" : "text-[var(--sf-muted)]"
+                      subIdx === 0 ? "text-[var(--sf-accent)] font-bold" : "text-[var(--sf-muted)]"
                     }`}
                   >
-                    {s % 4 === 0 ? beatNum : sub}
+                    {subIdx === 0 ? beatInBar : subLabel}
                   </span>
                 );
               })}
@@ -290,13 +371,22 @@ function LibraryEditorPage() {
                 <div
                   key={piece}
                   className="grid gap-1 items-center"
-                  style={{ gridTemplateColumns: `112px repeat(${steps}, minmax(26px, 1fr))` }}
+                  style={{ gridTemplateColumns: `118px repeat(${steps}, minmax(26px, 1fr))` }}
                 >
                   <span className="text-xs font-medium truncate pr-2" style={{ color: meta.color }}>
                     {meta.label}
                   </span>
                   {Array.from({ length: steps }, (_, s) => {
                     const cell = grid[`${piece}:${s}`];
+                    const marker = cell?.grace === "flam"
+                      ? "f"
+                      : cell?.grace === "drag"
+                        ? "d"
+                        : cell?.accent
+                          ? ">"
+                          : mode === "snare" && cell?.hand
+                            ? cell.hand
+                            : "•";
                     return (
                       <button
                         key={s}
@@ -308,11 +398,13 @@ function LibraryEditorPage() {
                           backgroundColor: cell?.active ? meta.color : "var(--sf-surface-2)",
                           color: cell?.active ? "#0b0d12" : "transparent",
                           borderColor:
-                            s % 4 === 0 && !cell?.active ? "var(--sf-muted)" : "var(--sf-border)",
+                            s % Math.round(1 / stepBeats) === 0 && !cell?.active
+                              ? "var(--sf-muted)"
+                              : "var(--sf-border)",
                           opacity: cell?.active ? 1 : 0.75,
                         }}
                       >
-                        {cell?.accent ? ">" : "•"}
+                        {marker}
                       </button>
                     );
                   })}

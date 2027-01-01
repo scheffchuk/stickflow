@@ -220,7 +220,11 @@ export function parseMidiDrumBuffer(buffer: ArrayBuffer, fileName = "Imported MI
 
   notes.sort((a, b) => a.beat - b.beat);
   const bars = Math.max(1, Math.min(64, Math.ceil((maxBeat + 0.25) / barBeats)));
-  const isKit = new Set(notes.map((n) => n.piece)).size > 1 || notes.some((n) => n.piece !== "snare");
+  const maxAllowedBeat = bars * barBeats;
+  const boundedNotes = notes.filter((n) => n.beat < maxAllowedBeat - 1e-4);
+  const isKit =
+    new Set(boundedNotes.map((n) => n.piece)).size > 1 ||
+    boundedNotes.some((n) => n.piece !== "snare");
   const cleanTitle = fileName.replace(/\.(mid|midi)$/i, "");
 
   return {
@@ -231,7 +235,7 @@ export function parseMidiDrumBuffer(buffer: ArrayBuffer, fileName = "Imported MI
     timeSignature,
     bars,
     bpm,
-    notes,
+    notes: boundedNotes,
     tags: ["imported", "midi"],
   };
 }

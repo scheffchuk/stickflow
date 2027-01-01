@@ -13,7 +13,7 @@ interface KitMonitorProps {
   enforceSticking?: boolean;
 }
 
-const KIT_GRID: readonly { piece: DrumPiece; colSpan?: string; row?: number }[] = [
+const KIT_GRID: readonly { piece: DrumPiece; colSpan?: string }[] = [
   { piece: "crash" },
   { piece: "hihat-open" },
   { piece: "tom-high" },

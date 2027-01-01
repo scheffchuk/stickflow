@@ -650,7 +650,7 @@ export const PLACEMENT_TEST_STAGES: readonly PlacementStage[] = [
     unlocksUpToUnit: 5,
     targetBpm: 88,
     minAccuracy: 85,
-    score: CURRICULUM_UNITS[4]!.lessons[1]!.score,
+    score: { ...CURRICULUM_UNITS[4]!.lessons[1]!.score, bpm: 88 },
   },
 ];
 

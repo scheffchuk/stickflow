@@ -20,6 +20,7 @@ import {
   buildParrotScore,
   buildPolyrhythmScore,
   generateSightReadingScore,
+  getDailyChallengeSpec,
   type RhythmLevel,
 } from "@/domain/generators";
 import {
@@ -33,7 +34,9 @@ import {
   beatToSeconds,
   extractMissedMeasuresScore,
   sliceScoreMeasures,
+  totalBeats,
 } from "@/domain/score";
+import { evaluatePlacementAdvancement } from "@/storage/progressStore";
 
 describe("PAS 40 Drum Rudiments", () => {
   it("contains all 40 unique rudiments across the 4 official families", () => {
@@ -85,6 +88,26 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
       timeSignature: { beats: 4, beatValue: 4 },
     });
     expect(new Set(kitScore.notes.map((n) => n.piece)).size).toBeGreaterThanOrEqual(3);
+
+    const kitL7 = generateSightReadingScore({
+      seed: 42,
+      level: 7,
+      mode: "kit",
+      bars: 4,
+      bpm: 96,
+      timeSignature: { beats: 4, beatValue: 4 },
+    });
+    expect(kitL7.notes.some((n) => n.tuplet?.actual === 5)).toBe(true);
+
+    const kitL8 = generateSightReadingScore({
+      seed: 42,
+      level: 8,
+      mode: "kit",
+      bars: 4,
+      bpm: 96,
+      timeSignature: { beats: 4, beatValue: 4 },
+    });
+    expect(kitL8.notes.some((n) => n.tuplet?.actual === 7)).toBe(true);
   });
 
   it("builds all 7 polyrhythm stages for both snare and kit independence", () => {
@@ -106,6 +129,18 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
     const d2 = buildDailyChallengeScore("2027-01-01");
     expect(d1.notes).toEqual(d2.notes);
     expect(d1.bars).toBe(8);
+
+    const spec = getDailyChallengeSpec("2027-01-01");
+    const shared = generateSightReadingScore({
+      seed: spec.seed,
+      level: spec.level,
+      mode: spec.mode,
+      bars: 8,
+      bpm: spec.bpm,
+      timeSignature: { beats: 4, beatValue: 4 },
+      includeRests: true,
+    });
+    expect(shared.notes).toEqual(d1.notes);
   });
 
   it("slices measure ranges and extracts missed bars accurately", () => {
@@ -177,9 +212,52 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
     });
     expect(micRes.wrongHandCount).toBe(0);
     expect(micRes.accuracy).toBe(100);
+
+    const midiMissingHandHits: HitEvent[] = score.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, bpm),
+      piece: n.piece,
+      velocity: 100,
+      inputLane: "midi",
+    }));
+    const midiStrictHand = gradePerformance(score, midiMissingHandHits, {
+      preset: "normal",
+      inputLane: "midi",
+      enforceSticking: true,
+    });
+    expect(midiStrictHand.wrongHandCount).toBe(score.notes.length);
+
+    const cycleSec = totalBeats(score) * (60 / bpm);
+    const secondCycleHits: HitEvent[] = score.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, bpm) + cycleSec,
+      piece: n.piece,
+      hand: n.hand,
+      velocity: 100,
+      inputLane: "keys",
+    }));
+    const loopedRes = gradePerformance(score, secondCycleHits, {
+      preset: "normal",
+      inputLane: "keys",
+      enforceSticking: true,
+      wrapCycleSec: cycleSec,
+    });
+    expect(loopedRes.accuracy).toBe(100);
+    expect(loopedRes.missCount).toBe(0);
+
+    const kitLesson = CURRICULUM_UNITS[0]!.lessons[2]!.score;
+    const wrongPieceHits: HitEvent[] = kitLesson.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, kitLesson.bpm),
+      piece: "tom-floor",
+      velocity: 100,
+      inputLane: "midi",
+    }));
+    const wrongPieceRes = gradePerformance(kitLesson, wrongPieceHits, {
+      preset: "normal",
+      inputLane: "midi",
+    });
+    expect(wrongPieceRes.wrongPieceCount).toBe(kitLesson.notes.length);
   });
 
-  it("grades Dropout silent-bar internal clock runs", () => {
+  it("grades Dropout silent-bar internal clock runs and applies latencyOffsetMs", () => {
     const bpm = 120;
     const secPerBeat = 0.5;
     const perfectTaps = Array.from({ length: 16 }, (_, i) => (8 + i) * secPerBeat + 0.01);
@@ -190,6 +268,15 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
     const driftedTaps = Array.from({ length: 16 }, (_, i) => (8 + i) * secPerBeat + 0.14);
     const fail = gradeDropoutRun({ bpm, clickBars: 2, silentBars: 4, tapTimesSec: driftedTaps });
     expect(fail.passed).toBe(false);
+
+    const calibrated = gradeDropoutRun({
+      bpm,
+      clickBars: 2,
+      silentBars: 4,
+      tapTimesSec: driftedTaps,
+      latencyOffsetMs: 140,
+    });
+    expect(calibrated.passed).toBe(true);
   });
 
   it("bumps Speed Trainer BPM after consecutive clean bars and resets on sloppy bars", () => {
@@ -230,6 +317,9 @@ describe("Hard-Locked Curriculum & Gamification", () => {
     expect(afterPlacement2.polyrhythmUnlocked).toBe(true);
     expect(afterPlacement2.maxRudimentTier).toBe(3);
     expect(afterPlacement2.maxDropoutBars).toBe(32);
+
+    expect(evaluatePlacementAdvancement(0, 1, 95, 40, 92, 85)).toBe(0);
+    expect(evaluatePlacementAdvancement(0, 1, 95, 92, 92, 85)).toBe(1);
   });
 
   it("computes BPM medals, XP/ranks, streak freezes, badges, and daily plans", () => {
@@ -247,10 +337,15 @@ describe("Hard-Locked Curriculum & Gamification", () => {
       bestStreak: 6,
       streakFreezes: 0,
       lastPracticeDate: "2027-01-01",
-      todayMinutes: 0,
+      todayDate: "2027-01-01",
+      todayMinutes: 10,
       dailyGoalMinutes: 10,
     };
-    streak = recordPracticeMinutes(streak, 10, "2027-01-02");
+    streak = recordPracticeMinutes(streak, 4, "2027-01-02");
+    expect(streak.todayMinutes).toBe(4);
+    expect(streak.currentStreak).toBe(6);
+    streak = recordPracticeMinutes(streak, 6, "2027-01-02");
+    expect(streak.todayMinutes).toBe(10);
     expect(streak.currentStreak).toBe(7);
     expect(streak.streakFreezes).toBe(1);
 

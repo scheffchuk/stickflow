@@ -81,9 +81,21 @@ function CurriculumPage() {
                 minAccuracy: selectedLesson.minAccuracy,
               }
         }
-        placementStage={activePlacement?.stage}
+        placementMeta={
+          activePlacement
+            ? {
+                stage: activePlacement.stage,
+                targetBpm: activePlacement.targetBpm,
+                minAccuracy: activePlacement.minAccuracy,
+              }
+            : undefined
+        }
         onTakeComplete={(res) => {
-          if (activePlacement && res.accuracy >= activePlacement.minAccuracy) {
+          if (
+            activePlacement &&
+            res.accuracy >= activePlacement.minAccuracy &&
+            res.bpm >= activePlacement.targetBpm
+          ) {
             setActivePlacement(null);
           }
         }}

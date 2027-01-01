@@ -12,7 +12,7 @@ import {
 import type { PerformanceResult, TimingPreset } from "@/domain/grader";
 import type { DrumScore, InputLane, MidiMap, MidiPresetId } from "@/domain/score";
 
-interface CustomStoredScore {
+export interface CustomStoredScore {
   score: DrumScore;
   source: "editor" | "midi" | "musicxml";
   updatedAt: number;

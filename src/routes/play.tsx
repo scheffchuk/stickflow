@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Headphones, Lock, RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { PracticeStage, type PracticeStageNextAction } from "@/components/PracticeStage";
 import { StudioButton, StudioSegmented } from "@/components/ui/primitives";
@@ -8,6 +8,7 @@ import {
   ALL_CURRICULUM_LESSONS,
   evaluateUnlocks,
   PLACEMENT_TEST_STAGES,
+  type UnlockState,
 } from "@/domain/curriculum";
 import {
   buildDailyChallengeScore,
@@ -25,6 +26,7 @@ import {
   recordSpecialDrillCompletion,
   useStickFlowStore,
   useTodayYmd,
+  type CustomStoredScore,
 } from "@/storage/progressStore";
 
 type PlayKind =
@@ -72,6 +74,17 @@ const TS_MAP: Record<string, TimeSignature> = {
   "6/8": { beats: 6, beatValue: 8 },
   "5/4": { beats: 5, beatValue: 4 },
   "7/8": { beats: 7, beatValue: 8 },
+};
+
+const DEFAULT_RETURNS: Record<PlayKind, string> = {
+  lesson: "/curriculum",
+  placement: "/curriculum",
+  rudiment: "/rudiments",
+  sight: "/drills",
+  poly: "/drills",
+  parrot: "/drills",
+  daily: "/daily",
+  custom: "/library",
 };
 
 function parseIntInRange(raw: unknown, min: number, max: number, fallback: number): number {
@@ -187,419 +200,466 @@ function LockedGateView({
   );
 }
 
-function PlayPage() {
-  const search = Route.useSearch();
+function getLessonLockGate(
+  lessonId: string | undefined,
+  unlocks: UnlockState,
+): {
+  lesson: (typeof ALL_CURRICULUM_LESSONS)[number];
+  idx: number;
+  lockProps: {
+    title: string;
+    requirement: string;
+    prereqLessonId: string;
+    prereqButtonLabel: string;
+    placementStage: 1 | 2 | 3;
+  } | null;
+} {
+  const lesson =
+    ALL_CURRICULUM_LESSONS.find((l) => l.id === lessonId) ?? unlocks.nextRecommendedLesson;
+  const idx = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
+  if (unlocks.unlockedLessonIds.has(lesson.id)) {
+    return { lesson, idx, lockProps: null };
+  }
+  const prev = idx > 0 ? ALL_CURRICULUM_LESSONS[idx - 1] : unlocks.nextRecommendedLesson;
+  const targetLesson =
+    prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : unlocks.nextRecommendedLesson;
+  const placementStage: 1 | 2 | 3 =
+    lesson.unitNumber <= 2 ? 1 : lesson.unitNumber <= 4 ? 2 : 3;
+  return {
+    lesson,
+    idx,
+    lockProps: {
+      title: `${lesson.title} is locked`,
+      requirement: `Master ${prev ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})` : "the previous lesson"} with ≥85% accuracy at target BPM—or pass Placement Test Stage ${placementStage}—to unlock this lesson.`,
+      prereqLessonId: targetLesson.id,
+      prereqButtonLabel:
+        targetLesson.id === prev?.id
+          ? `Play Lesson ${targetLesson.unitNumber}.${targetLesson.lessonNumber}`
+          : `Continue: Lesson ${targetLesson.unitNumber}.${targetLesson.lessonNumber}`,
+      placementStage,
+    },
+  };
+}
+
+function LessonPlayView({
+  lessonId,
+  backTo,
+  unlocks,
+}: {
+  lessonId?: string;
+  backTo: string;
+  unlocks: UnlockState;
+}) {
   const navigate = useNavigate();
-  const store = useStickFlowStore();
-  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
-  const today = useTodayYmd();
+  const { lesson, idx, lockProps } = getLessonLockGate(lessonId, unlocks);
+  if (lockProps) {
+    return <LockedGateView {...lockProps} backTo={backTo} />;
+  }
 
-  const [parrotReveal, setParrotReveal] = useState<"stop" | "bar" | "scroll">("bar");
-  const [parrotPhase, setParrotPhase] = useState<"listen" | "echo" | "revealed">("listen");
-  const [parrotListening, setParrotListening] = useState(false);
-  const [parrotBpm, setParrotBpm] = useState(search.bpm ?? 88);
-  const [placementPassed, setPlacementPassed] = useState(false);
-
-  const defaultReturn = useMemo(() => {
-    if (search.returnTo) return search.returnTo;
-    switch (search.kind) {
-      case "lesson":
-      case "placement":
-        return "/curriculum";
-      case "rudiment":
-        return "/rudiments";
-      case "sight":
-      case "poly":
-      case "parrot":
-        return "/drills";
-      case "daily":
-        return "/daily";
-      case "custom":
-        return "/library";
-    }
-  }, [search.kind, search.returnTo]);
-
-  // 1. Curriculum Lesson
-  if (search.kind === "lesson") {
-    const lesson =
-      ALL_CURRICULUM_LESSONS.find((l) => l.id === search.id) ?? unlocks.nextRecommendedLesson;
-    const isUnlocked = unlocks.unlockedLessonIds.has(lesson.id);
-    if (!isUnlocked) {
-      const idx = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
-      const prev = idx > 0 ? ALL_CURRICULUM_LESSONS[idx - 1] : unlocks.nextRecommendedLesson;
-      const targetLesson =
-        prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : unlocks.nextRecommendedLesson;
-      const placementStage: 1 | 2 | 3 =
-        lesson.unitNumber <= 2 ? 1 : lesson.unitNumber <= 4 ? 2 : 3;
-      return (
-        <LockedGateView
-          title={`${lesson.title} is locked`}
-          requirement={`Master ${prev ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})` : "the previous lesson"} with ≥85% accuracy at target BPM—or pass Placement Test Stage ${placementStage}—to unlock this lesson.`}
-          backTo={defaultReturn}
-          prereqLessonId={targetLesson.id}
-          prereqButtonLabel={
-            targetLesson.id === prev?.id
-              ? `Play Lesson ${targetLesson.unitNumber}.${targetLesson.lessonNumber}`
-              : `Continue: Lesson ${targetLesson.unitNumber}.${targetLesson.lessonNumber}`
-          }
-          placementStage={placementStage}
-        />
-      );
-    }
-
-    const idx = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
-    const nextLesson = idx >= 0 ? ALL_CURRICULUM_LESSONS[idx + 1] : undefined;
-    const nextUnlocked = nextLesson && unlocks.unlockedLessonIds.has(nextLesson.id);
-    const nextAction: PracticeStageNextAction | null = nextUnlocked
+  const nextLesson = idx >= 0 ? ALL_CURRICULUM_LESSONS[idx + 1] : undefined;
+  const nextAction: PracticeStageNextAction | null =
+    nextLesson && unlocks.unlockedLessonIds.has(nextLesson.id)
       ? {
           label: `Next: ${nextLesson.unitNumber}.${nextLesson.lessonNumber}`,
           onClick: () =>
             void navigate({
               to: "/play",
-              search: { kind: "lesson", id: nextLesson.id, returnTo: defaultReturn },
+              search: { kind: "lesson", id: nextLesson.id, returnTo: backTo },
             }),
         }
       : null;
 
-    return (
-      <PracticeStage
-        score={lesson.score}
-        backTo={defaultReturn}
-        lessonMeta={{
-          lessonId: lesson.id,
-          targetBpm: lesson.targetBpm,
-          minAccuracy: lesson.minAccuracy,
-        }}
-        nextAction={nextAction}
-      />
-    );
-  }
+  return (
+    <PracticeStage
+      score={lesson.score}
+      backTo={backTo}
+      lessonMeta={{
+        lessonId: lesson.id,
+        targetBpm: lesson.targetBpm,
+        minAccuracy: lesson.minAccuracy,
+      }}
+      nextAction={nextAction}
+    />
+  );
+}
 
-  // 2. Placement Test
-  if (search.kind === "placement") {
-    const stageNum = parseIntInRange(search.id, 1, 3, 1);
-    const stage =
-      PLACEMENT_TEST_STAGES.find((s) => s.stage === stageNum) ?? PLACEMENT_TEST_STAGES[0]!;
-    return (
-      <PracticeStage
-        score={stage.score}
-        backTo={defaultReturn}
-        placementMeta={{
-          stage: stage.stage,
-          targetBpm: stage.targetBpm,
-          minAccuracy: stage.minAccuracy,
-        }}
-        nextAction={
-          placementPassed
-            ? {
-                label: "Continue to Curriculum",
-                onClick: () => void navigate({ to: "/curriculum" }),
-              }
-            : null
+function PlacementPlayView({ stageId, backTo }: { stageId?: string; backTo: string }) {
+  const navigate = useNavigate();
+  const [passed, setPassed] = useState(false);
+  const stageNum = parseIntInRange(stageId, 1, 3, 1);
+  const stage =
+    PLACEMENT_TEST_STAGES.find((s) => s.stage === stageNum) ?? PLACEMENT_TEST_STAGES[0]!;
+
+  return (
+    <PracticeStage
+      score={stage.score}
+      backTo={backTo}
+      placementMeta={{
+        stage: stage.stage,
+        targetBpm: stage.targetBpm,
+        minAccuracy: stage.minAccuracy,
+      }}
+      nextAction={
+        passed
+          ? {
+              label: "Continue to Curriculum",
+              onClick: () => void navigate({ to: "/curriculum" }),
+            }
+          : null
+      }
+      onTakeComplete={(res) => {
+        if (res.accuracy >= stage.minAccuracy && res.bpm >= stage.targetBpm) {
+          setPassed(true);
         }
-        onTakeComplete={(res) => {
-          if (res.accuracy >= stage.minAccuracy && res.bpm >= stage.targetBpm) {
-            setPlacementPassed(true);
-          }
-        }}
+      }}
+    />
+  );
+}
+
+function RudimentPlayView({
+  rudimentId,
+  backTo,
+  unlocks,
+}: {
+  rudimentId?: string;
+  backTo: string;
+  unlocks: UnlockState;
+}) {
+  const navigate = useNavigate();
+  const rud = PAS_40_RUDIMENTS.find((r) => r.id === rudimentId) ?? PAS_40_RUDIMENTS[0]!;
+  if (rud.tier > unlocks.maxRudimentTier) {
+    const reqUnit = rud.tier === 2 ? 2 : 3;
+    const placementStage: 1 | 2 = rud.tier === 2 ? 1 : 2;
+    return (
+      <LockedGateView
+        title={`#${rud.number} ${rud.name} is locked`}
+        requirement={`Tier ${rud.tier} rudiments unlock after mastering Unit ${reqUnit} (or passing Placement Test Stage ${placementStage}).`}
+        backTo={backTo}
+        prereqLessonId={unlocks.nextRecommendedLesson.id}
+        prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
+        placementStage={placementStage}
       />
     );
   }
 
-  // 3. 40 PAS Rudiments
-  if (search.kind === "rudiment") {
-    const rud =
-      PAS_40_RUDIMENTS.find((r) => r.id === search.id) ?? PAS_40_RUDIMENTS[0]!;
-    if (rud.tier > unlocks.maxRudimentTier) {
-      const reqUnit = rud.tier === 2 ? 2 : 3;
-      const placementStage: 1 | 2 = rud.tier === 2 ? 1 : 2;
-      return (
-        <LockedGateView
-          title={`#${rud.number} ${rud.name} is locked`}
-          requirement={`Tier ${rud.tier} rudiments unlock after mastering Unit ${reqUnit} (or passing Placement Test Stage ${placementStage}).`}
-          backTo={defaultReturn}
-          prereqLessonId={unlocks.nextRecommendedLesson.id}
-          prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
-          placementStage={placementStage}
-        />
-      );
-    }
+  const idx = PAS_40_RUDIMENTS.findIndex((r) => r.id === rud.id);
+  const nextRud = PAS_40_RUDIMENTS.slice(idx + 1).find((r) => r.tier <= unlocks.maxRudimentTier);
+  const nextAction: PracticeStageNextAction | null = nextRud
+    ? {
+        label: `Next: #${nextRud.number} ${nextRud.name}`,
+        onClick: () =>
+          void navigate({
+            to: "/play",
+            search: { kind: "rudiment", id: nextRud.id, returnTo: backTo },
+          }),
+      }
+    : null;
 
-    const score = buildRudimentScore(rud);
-    const idx = PAS_40_RUDIMENTS.findIndex((r) => r.id === rud.id);
-    const nextRud = PAS_40_RUDIMENTS.slice(idx + 1).find(
-      (r) => r.tier <= unlocks.maxRudimentTier,
+  return (
+    <PracticeStage
+      score={buildRudimentScore(rud)}
+      backTo={backTo}
+      rudimentId={rud.id}
+      nextAction={nextAction}
+    />
+  );
+}
+
+function getSightLockGate(level: RhythmLevel, unlocks: UnlockState) {
+  if (level <= unlocks.maxSightReadingLevel) return null;
+  const meta = SIGHT_READING_LEVELS.find((l) => l.level === level);
+  const reqUnit = meta?.requiredUnit ?? 2;
+  const placementStage: 1 | 2 | 3 = reqUnit <= 2 ? 1 : reqUnit <= 4 ? 2 : 3;
+  return {
+    title: `Sight-Reading Level ${level} is locked`,
+    requirement: `Master Unit ${reqUnit} in the Curriculum—or pass Placement Test Stage ${placementStage}—to unlock Level ${level}.`,
+    prereqLessonId: unlocks.nextRecommendedLesson.id,
+    prereqButtonLabel: `Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`,
+    placementStage,
+  };
+}
+
+function buildSightScoreFromSearch(search: PlaySearchParams, level: RhythmLevel, seed: number) {
+  const bars = (search.bars === 8 || search.bars === 16 ? search.bars : 4) as 4 | 8 | 16;
+  return generateSightReadingScore({
+    seed,
+    level,
+    mode: search.mode ?? "snare",
+    bars,
+    bpm: search.bpm ?? 92,
+    timeSignature: TS_MAP[search.ts ?? "4/4"] ?? { beats: 4, beatValue: 4 as const },
+    includeRests: search.rests ?? true,
+  });
+}
+
+function SightPlayView({
+  search,
+  backTo,
+  unlocks,
+}: {
+  search: PlaySearchParams;
+  backTo: string;
+  unlocks: UnlockState;
+}) {
+  const navigate = useNavigate();
+  const level = search.level ?? 1;
+  const lockProps = getSightLockGate(level, unlocks);
+  if (lockProps) {
+    return <LockedGateView {...lockProps} backTo={backTo} />;
+  }
+
+  const seed = search.seed ?? 1042;
+  const score = buildSightScoreFromSearch(search, level, seed);
+
+  const newPassage = () => {
+    void navigate({ to: "/play", search: { ...search, kind: "sight", seed: seed + 37 } });
+  };
+
+  return (
+    <PracticeStage
+      score={score}
+      backTo={backTo}
+      topBarExtra={
+        <StudioButton size="sm" variant="secondary" onClick={newPassage}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">New Passage</span>
+        </StudioButton>
+      }
+      nextAction={{ label: "New Passage", onClick: newPassage }}
+    />
+  );
+}
+
+function DailyPlayView({ search, backTo }: { search: PlaySearchParams; backTo: string }) {
+  const today = useTodayYmd();
+  const isShared = search.seed !== undefined;
+  const score = isShared
+    ? {
+        ...generateSightReadingScore({
+          seed: search.seed!,
+          level: search.level ?? 2,
+          mode: search.mode ?? "snare",
+          bars: 8,
+          bpm: search.bpm ?? 96,
+          timeSignature: { beats: 4, beatValue: 4 },
+          includeRests: true,
+        }),
+        title: `Friend Challenge · Level ${search.level ?? 2}`,
+      }
+    : buildDailyChallengeScore(today);
+
+  return (
+    <PracticeStage
+      score={score}
+      backTo={backTo}
+      dailyDateKey={isShared ? undefined : today}
+    />
+  );
+}
+
+function PolyrhythmPlayView({
+  search,
+  backTo,
+  unlocks,
+}: {
+  search: PlaySearchParams;
+  backTo: string;
+  unlocks: UnlockState;
+}) {
+  const navigate = useNavigate();
+  if (!unlocks.polyrhythmUnlocked) {
+    return (
+      <LockedGateView
+        title="Polyrhythm Trainer is locked"
+        requirement="Master Unit 3 (Essential Rudiments & Sticking)—or pass Placement Test Stage 2—to unlock the 7-stage Polyrhythm Trainer."
+        backTo={backTo}
+        prereqLessonId={unlocks.nextRecommendedLesson.id}
+        prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
+        placementStage={2}
+      />
     );
-    const nextAction: PracticeStageNextAction | null = nextRud
+  }
+
+  const stage = search.stage ?? 1;
+  const score = buildPolyrhythmScore({
+    ratio: search.ratio ?? "3:2",
+    stage,
+    mode: search.mode ?? "snare",
+    lead: search.lead ?? "R",
+    bpm: search.bpm ?? 86,
+  });
+
+  const nextAction: PracticeStageNextAction | null =
+    stage < 7
       ? {
-          label: `Next: #${nextRud.number} ${nextRud.name}`,
+          label: `Stage ${stage + 1}`,
           onClick: () =>
             void navigate({
               to: "/play",
-              search: { kind: "rudiment", id: nextRud.id, returnTo: defaultReturn },
+              search: { ...search, kind: "poly", stage: (stage + 1) as PolyrhythmStage },
             }),
         }
       : null;
 
-    return (
-      <PracticeStage
-        score={score}
-        backTo={defaultReturn}
-        rudimentId={rud.id}
-        nextAction={nextAction}
-      />
-    );
+  return (
+    <PracticeStage
+      score={score}
+      backTo={backTo}
+      nextAction={nextAction}
+      onTakeComplete={(res) => {
+        if (res.accuracy >= 85) recordSpecialDrillCompletion("polyrhythm");
+      }}
+    />
+  );
+}
+
+function getParrotLockGate(level: RhythmLevel, mode: ScoreMode, unlocks: UnlockState) {
+  const nextLabel = `Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`;
+  if (level > unlocks.maxSightReadingLevel) {
+    return {
+      title: `Rhythm Parrot Level ${level} is locked`,
+      requirement:
+        "Progress further in the Curriculum or pass the Placement Test to unlock higher Rhythm Parrot levels.",
+      prereqLessonId: unlocks.nextRecommendedLesson.id,
+      prereqButtonLabel: nextLabel,
+      placementStage: 1 as const,
+    };
+  }
+  if (mode === "kit" && !unlocks.parrotKitUnlocked) {
+    return {
+      title: "Kit Groove Echo is locked",
+      requirement:
+        "Master Unit 2 (Core Rock & Pop Grooves)—or pass Placement Test Stage 1—to unlock Kit Groove Echo.",
+      prereqLessonId: unlocks.nextRecommendedLesson.id,
+      prereqButtonLabel: nextLabel,
+      placementStage: 1 as const,
+    };
+  }
+  return null;
+}
+
+function getParrotIdlePrompt(listening: boolean, phase: "listen" | "echo" | "revealed"): string {
+  if (listening) return "Listening to phrase...";
+  if (phase === "listen") return "Step 1: Listen to the phrase first, then echo it back by ear.";
+  return "Step 2: Press Play to echo the phrase back without guide drums.";
+}
+
+function ParrotPlayView({
+  search,
+  backTo,
+  unlocks,
+}: {
+  search: PlaySearchParams;
+  backTo: string;
+  unlocks: UnlockState;
+}) {
+  const navigate = useNavigate();
+  const [parrotReveal, setParrotReveal] = useState<"stop" | "bar" | "scroll">("bar");
+  const [parrotPhase, setParrotPhase] = useState<"listen" | "echo" | "revealed">("listen");
+  const [parrotListening, setParrotListening] = useState(false);
+  const [parrotBpm, setParrotBpm] = useState(search.bpm ?? 88);
+
+  const level = search.level ?? 1;
+  const mode = search.mode ?? "snare";
+  const lockProps = getParrotLockGate(level, mode, unlocks);
+  if (lockProps) {
+    return <LockedGateView {...lockProps} backTo={backTo} />;
   }
 
-  // 4. Sight-Reading Generator
-  if (search.kind === "sight") {
-    const level = search.level ?? 1;
-    if (level > unlocks.maxSightReadingLevel) {
-      const meta = SIGHT_READING_LEVELS.find((l) => l.level === level);
-      const reqUnit = meta?.requiredUnit ?? 2;
-      const placementStage: 1 | 2 | 3 = reqUnit <= 2 ? 1 : reqUnit <= 4 ? 2 : 3;
-      return (
-        <LockedGateView
-          title={`Sight-Reading Level ${level} is locked`}
-          requirement={`Master Unit ${reqUnit} in the Curriculum—or pass Placement Test Stage ${placementStage}—to unlock Level ${level}.`}
-          backTo={defaultReturn}
-          prereqLessonId={unlocks.nextRecommendedLesson.id}
-          prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
-          placementStage={placementStage}
-        />
-      );
-    }
-    const seed = search.seed ?? 1042;
-    const mode = search.mode ?? "snare";
-    const bars = (search.bars === 8 || search.bars === 16 ? search.bars : 4) as 4 | 8 | 16;
-    const ts = TS_MAP[search.ts ?? "4/4"] ?? { beats: 4, beatValue: 4 as const };
-    const rests = search.rests ?? true;
-    const bpm = search.bpm ?? 92;
+  const seed = search.seed ?? 777;
+  const bars = (search.bars === 2 ? 2 : 1) as 1 | 2;
+  const score = buildParrotScore({ seed, level, mode, bpm: parrotBpm, bars });
 
-    const score = generateSightReadingScore({
-      seed,
-      level,
-      mode,
-      bars,
-      bpm,
-      timeSignature: ts,
-      includeRests: rests,
+  const listenPhrase = () => {
+    const engine = getDrumAudioEngine();
+    engine.ensureContext();
+    setParrotListening(true);
+    setParrotPhase("listen");
+    engine.startTransport({
+      score,
+      bpm: parrotBpm,
+      countInBars: 1,
+      playMetronome: true,
+      playGuideNotes: true,
+      loop: false,
+      onComplete: () => {
+        setParrotListening(false);
+        setParrotPhase("echo");
+      },
     });
+  };
 
-    const newPassage = () => {
-      void navigate({
-        to: "/play",
-        search: { ...search, kind: "sight", seed: seed + 37 },
-      });
-    };
+  const nextPhrase = () => {
+    getDrumAudioEngine().stop();
+    setParrotListening(false);
+    setParrotPhase("listen");
+    void navigate({
+      to: "/play",
+      search: { ...search, kind: "parrot", seed: seed + 19, bpm: parrotBpm },
+    });
+  };
 
-    return (
-      <PracticeStage
-        score={score}
-        backTo={defaultReturn}
-        topBarExtra={
-          <StudioButton size="sm" variant="secondary" onClick={newPassage}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">New Passage</span>
+  const hideNotation =
+    parrotReveal === "stop" || (parrotReveal === "bar" && parrotPhase !== "revealed");
+
+  return (
+    <PracticeStage
+      score={score}
+      backTo={backTo}
+      hideNotation={hideNotation}
+      overrideGuideNotes={false}
+      disabledPlay={parrotListening || parrotPhase === "listen"}
+      primaryActionOverride={
+        parrotPhase === "listen"
+          ? {
+              label: parrotListening ? "Listening..." : "Listen to Phrase",
+              onClick: listenPhrase,
+              disabled: parrotListening,
+            }
+          : null
+      }
+      onBpmChange={setParrotBpm}
+      idlePromptOverride={getParrotIdlePrompt(parrotListening, parrotPhase)}
+      topBarExtra={
+        <div className="flex flex-wrap items-center gap-2">
+          <StudioButton size="sm" variant="primary" disabled={parrotListening} onClick={listenPhrase}>
+            <Headphones className="h-3.5 w-3.5" />
+            {parrotListening ? "Listening..." : "1. Listen"}
           </StudioButton>
-        }
-        nextAction={{ label: "New Passage", onClick: newPassage }}
-      />
-    );
-  }
+          <StudioSegmented
+            ariaLabel="Notation reveal"
+            value={parrotReveal}
+            onValueChange={setParrotReveal}
+            options={[
+              { value: "stop", label: "Hidden" },
+              { value: "bar", label: "Reveal" },
+              { value: "scroll", label: "Peek" },
+            ]}
+          />
+          <StudioButton size="sm" variant="secondary" aria-label="New phrase" onClick={nextPhrase}>
+            <RefreshCw className="h-3.5 w-3.5" />
+          </StudioButton>
+        </div>
+      }
+      nextAction={{ label: "New Phrase", onClick: nextPhrase }}
+      onTakeComplete={(res) => {
+        setParrotPhase("revealed");
+        if (res.accuracy >= 85) recordSpecialDrillCompletion("parrot");
+      }}
+    />
+  );
+}
 
-  // 5. Daily Challenge (or Friend Link)
-  if (search.kind === "daily") {
-    const isShared = search.seed !== undefined;
-    const score = isShared
-      ? {
-          ...generateSightReadingScore({
-            seed: search.seed!,
-            level: search.level ?? 2,
-            mode: search.mode ?? "snare",
-            bars: 8,
-            bpm: search.bpm ?? 96,
-            timeSignature: { beats: 4, beatValue: 4 },
-            includeRests: true,
-          }),
-          title: `Friend Challenge · Level ${search.level ?? 2}`,
-        }
-      : buildDailyChallengeScore(today);
-
-    return (
-      <PracticeStage
-        score={score}
-        backTo={defaultReturn}
-        dailyDateKey={isShared ? undefined : today}
-      />
-    );
-  }
-
-  // 6. Polyrhythm Trainer
-  if (search.kind === "poly") {
-    if (!unlocks.polyrhythmUnlocked) {
-      return (
-        <LockedGateView
-          title="Polyrhythm Trainer is locked"
-          requirement="Master Unit 3 (Essential Rudiments & Sticking)—or pass Placement Test Stage 2—to unlock the 7-stage Polyrhythm Trainer."
-          backTo={defaultReturn}
-          prereqLessonId={unlocks.nextRecommendedLesson.id}
-          prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
-          placementStage={2}
-        />
-      );
-    }
-    const ratio = search.ratio ?? "3:2";
-    const stage = search.stage ?? 1;
-    const mode = search.mode ?? "snare";
-    const lead = search.lead ?? "R";
-    const score = buildPolyrhythmScore({ ratio, stage, mode, lead, bpm: search.bpm ?? 86 });
-    const nextAction: PracticeStageNextAction | null =
-      stage < 7
-        ? {
-            label: `Stage ${stage + 1}`,
-            onClick: () =>
-              void navigate({
-                to: "/play",
-                search: { ...search, kind: "poly", stage: (stage + 1) as PolyrhythmStage },
-              }),
-          }
-        : null;
-
-    return (
-      <PracticeStage
-        score={score}
-        backTo={defaultReturn}
-        nextAction={nextAction}
-        onTakeComplete={(res) => {
-          if (res.accuracy >= 85) recordSpecialDrillCompletion("polyrhythm");
-        }}
-      />
-    );
-  }
-
-  // 7. Rhythm Parrot (Call & Response)
-  if (search.kind === "parrot") {
-    const level = search.level ?? 1;
-    const mode = search.mode ?? "snare";
-    if (level > unlocks.maxSightReadingLevel) {
-      return (
-        <LockedGateView
-          title={`Rhythm Parrot Level ${level} is locked`}
-          requirement="Progress further in the Curriculum or pass the Placement Test to unlock higher Rhythm Parrot levels."
-          backTo={defaultReturn}
-          prereqLessonId={unlocks.nextRecommendedLesson.id}
-          prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
-          placementStage={1}
-        />
-      );
-    }
-    if (mode === "kit" && !unlocks.parrotKitUnlocked) {
-      return (
-        <LockedGateView
-          title="Kit Groove Echo is locked"
-          requirement="Master Unit 2 (Core Rock & Pop Grooves)—or pass Placement Test Stage 1—to unlock Kit Groove Echo."
-          backTo={defaultReturn}
-          prereqLessonId={unlocks.nextRecommendedLesson.id}
-          prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
-          placementStage={1}
-        />
-      );
-    }
-
-    const seed = search.seed ?? 777;
-    const bars = (search.bars === 2 ? 2 : 1) as 1 | 2;
-    const score = buildParrotScore({ seed, level, mode, bpm: parrotBpm, bars });
-
-    const listenPhrase = () => {
-      const engine = getDrumAudioEngine();
-      engine.ensureContext();
-      setParrotListening(true);
-      setParrotPhase("listen");
-      engine.startTransport({
-        score,
-        bpm: parrotBpm,
-        countInBars: 1,
-        playMetronome: true,
-        playGuideNotes: true,
-        loop: false,
-        onComplete: () => {
-          setParrotListening(false);
-          setParrotPhase("echo");
-        },
-      });
-    };
-
-    const nextPhrase = () => {
-      getDrumAudioEngine().stop();
-      setParrotListening(false);
-      setParrotPhase("listen");
-      void navigate({
-        to: "/play",
-        search: { ...search, kind: "parrot", seed: seed + 19, bpm: parrotBpm },
-      });
-    };
-
-    const hideNotation =
-      parrotReveal === "stop" || (parrotReveal === "bar" && parrotPhase !== "revealed");
-
-    return (
-      <PracticeStage
-        score={score}
-        backTo={defaultReturn}
-        hideNotation={hideNotation}
-        overrideGuideNotes={false}
-        disabledPlay={parrotListening || parrotPhase === "listen"}
-        primaryActionOverride={
-          parrotPhase === "listen"
-            ? {
-                label: parrotListening ? "Listening..." : "Listen to Phrase",
-                onClick: listenPhrase,
-                disabled: parrotListening,
-              }
-            : null
-        }
-        onBpmChange={setParrotBpm}
-        idlePromptOverride={
-          parrotListening
-            ? "Listening to phrase..."
-            : parrotPhase === "listen"
-              ? "Step 1: Listen to the phrase first, then echo it back by ear."
-              : "Step 2: Press Play to echo the phrase back without guide drums."
-        }
-        topBarExtra={
-          <div className="flex flex-wrap items-center gap-2">
-            <StudioButton size="sm" variant="primary" disabled={parrotListening} onClick={listenPhrase}>
-              <Headphones className="h-3.5 w-3.5" />
-              {parrotListening ? "Listening..." : "1. Listen"}
-            </StudioButton>
-            <StudioSegmented
-              ariaLabel="Notation reveal"
-              value={parrotReveal}
-              onValueChange={setParrotReveal}
-              options={[
-                { value: "stop", label: "Hidden" },
-                { value: "bar", label: "Reveal" },
-                { value: "scroll", label: "Peek" },
-              ]}
-            />
-            <StudioButton size="sm" variant="secondary" aria-label="New phrase" onClick={nextPhrase}>
-              <RefreshCw className="h-3.5 w-3.5" />
-            </StudioButton>
-          </div>
-        }
-        nextAction={{ label: "New Phrase", onClick: nextPhrase }}
-        onTakeComplete={(res) => {
-          setParrotPhase("revealed");
-          if (res.accuracy >= 85) recordSpecialDrillCompletion("parrot");
-        }}
-      />
-    );
-  }
-
-  // 8. Custom / Imported Score from Library
-  const customItem =
-    store.customScores.find((c) => c.score.id === search.id) ?? store.customScores[0];
+function CustomPlayView({
+  customId,
+  backTo,
+  customScores,
+}: {
+  customId?: string;
+  backTo: string;
+  customScores: readonly CustomStoredScore[];
+}) {
+  const customItem = customScores.find((c) => c.score.id === customId) ?? customScores[0];
   if (!customItem) {
     return (
       <LockedGateView
@@ -609,6 +669,37 @@ function PlayPage() {
       />
     );
   }
+  return <PracticeStage score={customItem.score} backTo={backTo} />;
+}
 
-  return <PracticeStage score={customItem.score} backTo={defaultReturn} />;
+function PlayPage() {
+  const search = Route.useSearch();
+  const store = useStickFlowStore();
+  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
+  const backTo = search.returnTo ?? DEFAULT_RETURNS[search.kind];
+
+  switch (search.kind) {
+    case "lesson":
+      return <LessonPlayView lessonId={search.id} backTo={backTo} unlocks={unlocks} />;
+    case "placement":
+      return <PlacementPlayView stageId={search.id} backTo={backTo} />;
+    case "rudiment":
+      return <RudimentPlayView rudimentId={search.id} backTo={backTo} unlocks={unlocks} />;
+    case "sight":
+      return <SightPlayView search={search} backTo={backTo} unlocks={unlocks} />;
+    case "daily":
+      return <DailyPlayView search={search} backTo={backTo} />;
+    case "poly":
+      return <PolyrhythmPlayView search={search} backTo={backTo} unlocks={unlocks} />;
+    case "parrot":
+      return <ParrotPlayView search={search} backTo={backTo} unlocks={unlocks} />;
+    case "custom":
+      return (
+        <CustomPlayView
+          customId={search.id}
+          backTo={backTo}
+          customScores={store.customScores}
+        />
+      );
+  }
 }

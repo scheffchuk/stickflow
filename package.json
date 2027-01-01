@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
-    "doctor": "react-doctor -y",
+    "doctor": "react-doctor -y --blocking warning",
     "knip": "knip",
     "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm knip"
   },

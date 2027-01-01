@@ -1,15 +1,17 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Award, CheckCircle2, Lock, PlayCircle, ShieldCheck } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Award, CheckCircle2, Lock, Play, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { PracticeStage } from "@/components/PracticeStage";
-import { StudioButton, StudioDialog } from "@/components/ui/primitives";
+import { SectionBanner } from "@/components/SectionArt";
+import { StudioButton, StudioDialog, StudioProgress } from "@/components/ui/primitives";
 import {
   ALL_CURRICULUM_LESSONS,
   CURRICULUM_UNITS,
   evaluateUnlocks,
   PLACEMENT_TEST_STAGES,
   type CurriculumLesson,
-  type PlacementStage,
+  type CurriculumUnit,
+  type LessonProgressRecord,
+  type UnlockState,
 } from "@/domain/curriculum";
 import { useStickFlowStore } from "@/storage/progressStore";
 
@@ -17,203 +19,359 @@ export const Route = createFileRoute("/curriculum")({
   component: CurriculumPage,
 });
 
-function CurriculumPage() {
-  const store = useStickFlowStore();
-  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
-  const [selectedLessonId, setSelectedLessonId] = useState<string>(
-    unlocks.nextRecommendedLesson.id,
-  );
-  const [placementOpen, setPlacementOpen] = useState(false);
-  const [activePlacement, setActivePlacement] = useState<PlacementStage | null>(null);
-
-  const selectedLesson: CurriculumLesson =
-    ALL_CURRICULUM_LESSONS.find(
-      (l) => l.id === selectedLessonId && unlocks.unlockedLessonIds.has(l.id),
-    ) ?? unlocks.nextRecommendedLesson;
-
-  const activeScore = activePlacement ? activePlacement.score : selectedLesson.score;
-
+function UnlockedLessonTile({
+  lesson,
+  mastered,
+  isRecommended,
+  record,
+}: {
+  lesson: CurriculumLesson;
+  mastered: boolean;
+  isRecommended: boolean;
+  record?: LessonProgressRecord;
+}) {
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-[var(--sf-text)]">
-            Guided Drum Curriculum
-          </h1>
-          <p className="text-sm text-[var(--sf-muted)]">
-            Sequential mastery path—score <strong className="text-[var(--sf-text)]">≥85%</strong> at
-            target BPM to unlock the next lesson and advanced drill tiers.
-          </p>
+    <div
+      className="rounded-2xl border p-4 flex flex-col justify-between gap-3 transition"
+      style={{
+        backgroundColor: isRecommended ? "var(--sf-accent-soft)" : "var(--sf-surface-2)",
+        borderColor: isRecommended ? "var(--sf-accent)" : "var(--sf-border-subtle)",
+      }}
+    >
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-mono font-bold text-[var(--sf-muted)]">
+            Lesson {lesson.unitNumber}.{lesson.lessonNumber}
+          </span>
+          {mastered ? (
+            <CheckCircle2 className="h-4.5 w-4.5" style={{ color: "var(--sf-perfect)" }} />
+          ) : isRecommended ? (
+            <span
+              className="rounded-full px-2 py-0.5 text-xs font-extrabold"
+              style={{
+                backgroundColor: "var(--sf-accent)",
+                color: "var(--sf-accent-ink)",
+              }}
+            >
+              Up Next
+            </span>
+          ) : null}
         </div>
-
-        <StudioButton variant="secondary" onClick={() => setPlacementOpen(true)}>
-          <ShieldCheck className="h-4 w-4 text-[var(--sf-accent)]" />
-          Played Placement Test (Level {store.progress.placementLevel}/3)
-        </StudioButton>
+        <h3 className="text-base font-extrabold text-[var(--sf-text)]">{lesson.title}</h3>
+        <p className="text-xs font-medium text-[var(--sf-muted)] leading-relaxed">
+          {lesson.summary}
+        </p>
       </div>
 
-      {activePlacement ? (
-        <div className="sf-card p-4 border-[var(--sf-accent)]/60 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wide text-[var(--sf-accent)]">
-              Placement Test Active
-            </div>
-            <div className="text-sm font-bold text-[var(--sf-text)]">{activePlacement.title}</div>
-            <div className="text-xs text-[var(--sf-muted)]">
-              Score ≥{activePlacement.minAccuracy}% at {activePlacement.targetBpm}+ BPM to unlock
-              through Unit {activePlacement.unlocksUpToUnit}.
-            </div>
-          </div>
-          <StudioButton variant="ghost" size="sm" onClick={() => setActivePlacement(null)}>
-            Exit Placement Test
-          </StudioButton>
+      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--sf-border-subtle)]">
+        <div className="text-xs font-mono text-[var(--sf-muted)]">
+          {lesson.targetBpm} BPM ·{" "}
+          {record ? (
+            <strong style={{ color: mastered ? "var(--sf-perfect)" : "var(--sf-text)" }}>
+              Best {record.bestAccuracy}%
+            </strong>
+          ) : (
+            `≥${lesson.minAccuracy}%`
+          )}
         </div>
-      ) : null}
+        <Link
+          to="/play"
+          search={{ kind: "lesson", id: lesson.id, returnTo: "/curriculum" }}
+          className="no-underline"
+        >
+          <StudioButton size="sm" variant={isRecommended ? "primary" : "secondary"}>
+            <Play className="h-3.5 w-3.5 fill-current" />
+            Play
+          </StudioButton>
+        </Link>
+      </div>
+    </div>
+  );
+}
 
-      <PracticeStage
-        score={activeScore}
-        lessonMeta={
-          activePlacement
-            ? undefined
-            : {
-                lessonId: selectedLesson.id,
-                targetBpm: selectedLesson.targetBpm,
-                minAccuracy: selectedLesson.minAccuracy,
-              }
-        }
-        placementMeta={
-          activePlacement
-            ? {
-                stage: activePlacement.stage,
-                targetBpm: activePlacement.targetBpm,
-                minAccuracy: activePlacement.minAccuracy,
-              }
-            : undefined
-        }
-        onTakeComplete={(res) => {
-          if (
-            activePlacement &&
-            res.accuracy >= activePlacement.minAccuracy &&
-            res.bpm >= activePlacement.targetBpm
-          ) {
-            setActivePlacement(null);
+function LockedLessonTile({
+  lesson,
+  prevLesson,
+  launchTarget,
+  onOpenPlacement,
+}: {
+  lesson: CurriculumLesson;
+  prevLesson?: CurriculumLesson;
+  launchTarget: CurriculumLesson;
+  onOpenPlacement: () => void;
+}) {
+  const ctaLabel =
+    launchTarget.id === prevLesson?.id
+      ? `Play ${launchTarget.unitNumber}.${launchTarget.lessonNumber} →`
+      : `Continue ${launchTarget.unitNumber}.${launchTarget.lessonNumber} →`;
+
+  return (
+    <div className="rounded-2xl border border-[var(--sf-border-subtle)] bg-[var(--sf-surface-2)]/55 p-4 flex flex-col justify-between gap-3">
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-mono font-bold text-[var(--sf-muted)]">
+            Lesson {lesson.unitNumber}.{lesson.lessonNumber}
+          </span>
+          <Lock className="h-4 w-4 text-[var(--sf-muted)]" />
+        </div>
+        <h3 className="text-base font-extrabold text-[var(--sf-text)]/80">{lesson.title}</h3>
+        <p className="text-xs font-medium text-[var(--sf-muted)] leading-relaxed">
+          {lesson.summary}
+        </p>
+      </div>
+
+      <div className="pt-2.5 border-t border-[var(--sf-border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-[var(--sf-muted)]">
+          Requires{" "}
+          {prevLesson
+            ? `Lesson ${prevLesson.unitNumber}.${prevLesson.lessonNumber} (≥85%)`
+            : "previous lesson"}
+        </span>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/play"
+            search={{ kind: "lesson", id: launchTarget.id, returnTo: "/curriculum" }}
+            className="font-extrabold text-[var(--sf-accent-text)] hover:underline"
+          >
+            {ctaLabel}
+          </Link>
+          <button
+            type="button"
+            onClick={onOpenPlacement}
+            className="font-bold text-[var(--sf-muted)] hover:text-[var(--sf-text)] underline cursor-pointer"
+          >
+            Test out
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UnitSectionCard({
+  unit,
+  unlocks,
+  lessonProgress,
+  onOpenPlacement,
+}: {
+  unit: CurriculumUnit;
+  unlocks: UnlockState;
+  lessonProgress: Record<string, LessonProgressRecord>;
+  onOpenPlacement: () => void;
+}) {
+  const unitComplete = unlocks.completedUnitNumbers.has(unit.unitNumber);
+  const firstLesson = unit.lessons[0]!;
+  const unitUnlocked = unlocks.unlockedLessonIds.has(firstLesson.id);
+
+  const badgeBg = unitComplete
+    ? "var(--sf-perfect-soft)"
+    : unitUnlocked
+      ? "var(--sf-accent-soft)"
+      : "var(--sf-surface-2)";
+  const badgeColor = unitComplete
+    ? "var(--sf-perfect)"
+    : unitUnlocked
+      ? "var(--sf-accent-text)"
+      : "var(--sf-muted)";
+
+  return (
+    <section className="sf-card p-5 md:p-6 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="rounded-lg px-2.5 py-0.5 text-xs font-extrabold"
+              style={{ backgroundColor: badgeBg, color: badgeColor }}
+            >
+              Unit {unit.unitNumber}
+            </span>
+            <h2 className="text-lg font-extrabold text-[var(--sf-text)]">{unit.title}</h2>
+            {unitComplete ? (
+              <span
+                className="inline-flex items-center gap-1 text-xs font-extrabold"
+                style={{ color: "var(--sf-perfect)" }}
+              >
+                <Award className="h-3.5 w-3.5" /> Mastered
+              </span>
+            ) : null}
+          </div>
+          <p className="text-sm font-medium text-[var(--sf-muted)]">{unit.subtitle}</p>
+        </div>
+        <span className="text-xs font-bold text-[var(--sf-muted)]">{unit.unlocksSummary}</span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {unit.lessons.map((lesson) => {
+          const unlocked = unlocks.unlockedLessonIds.has(lesson.id);
+          if (unlocked) {
+            return (
+              <UnlockedLessonTile
+                key={lesson.id}
+                lesson={lesson}
+                mastered={unlocks.masteredLessonIds.has(lesson.id)}
+                isRecommended={unlocks.nextRecommendedLesson.id === lesson.id}
+                record={lessonProgress[lesson.id]}
+              />
+            );
           }
-        }}
-      />
 
-      <div className="space-y-4">
-        {CURRICULUM_UNITS.map((unit) => {
-          const unitComplete = unlocks.completedUnitNumbers.has(unit.unitNumber);
+          const lessonIndex = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
+          const prevLesson = lessonIndex > 0 ? ALL_CURRICULUM_LESSONS[lessonIndex - 1] : undefined;
+          const launchTarget =
+            prevLesson && unlocks.unlockedLessonIds.has(prevLesson.id)
+              ? prevLesson
+              : unlocks.nextRecommendedLesson;
+
           return (
-            <section key={unit.unitNumber} className="sf-card p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-md bg-[var(--sf-accent)]/15 px-2 py-0.5 text-xs font-bold text-[var(--sf-accent)]">
-                      Unit {unit.unitNumber}
-                    </span>
-                    <h2 className="text-base font-bold text-[var(--sf-text)]">{unit.title}</h2>
-                    {unitComplete ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
-                        <Award className="h-3.5 w-3.5" /> Mastered
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-[var(--sf-muted)] mt-1">{unit.subtitle}</p>
-                </div>
-                <span className="text-[11px] text-[var(--sf-muted)]">{unit.unlocksSummary}</span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {unit.lessons.map((lesson) => {
-                  const unlocked = unlocks.unlockedLessonIds.has(lesson.id);
-                  const mastered = unlocks.masteredLessonIds.has(lesson.id);
-                  const rec = store.progress.lessonProgress[lesson.id];
-                  const isCurrent = !activePlacement && selectedLesson.id === lesson.id;
-
-                  return (
-                    <button
-                      key={lesson.id}
-                      type="button"
-                      disabled={!unlocked}
-                      onClick={() => {
-                        setActivePlacement(null);
-                        setSelectedLessonId(lesson.id);
-                      }}
-                      className={`text-left rounded-xl border p-3.5 space-y-2 transition ${
-                        !unlocked
-                          ? "bg-[var(--sf-surface-2)]/40 border-[var(--sf-border)] opacity-55 cursor-not-allowed"
-                          : isCurrent
-                            ? "bg-[var(--sf-accent)]/12 border-[var(--sf-accent)] cursor-pointer"
-                            : "bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-accent)]/50 cursor-pointer"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono text-[var(--sf-muted)]">
-                          Lesson {unit.unitNumber}.{lesson.lessonNumber}
-                        </span>
-                        {!unlocked ? (
-                          <Lock className="h-4 w-4 text-[var(--sf-muted)]" />
-                        ) : mastered ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                        ) : (
-                          <PlayCircle className="h-4 w-4 text-[var(--sf-accent)]" />
-                        )}
-                      </div>
-                      <div className="text-sm font-bold text-[var(--sf-text)]">{lesson.title}</div>
-                      <p className="text-xs text-[var(--sf-muted)] leading-snug">{lesson.summary}</p>
-                      <div className="flex items-center justify-between text-[11px] font-mono pt-1 border-t border-[var(--sf-border)]/70">
-                        <span className="text-[var(--sf-muted)]">{lesson.targetBpm} BPM · ≥{lesson.minAccuracy}%</span>
-                        <span className={mastered ? "text-emerald-400" : "text-[var(--sf-muted)]"}>
-                          {unlocked
-                            ? rec
-                              ? `Best ${rec.bestAccuracy}%`
-                              : "Ready"
-                            : "Master prev."}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            <LockedLessonTile
+              key={lesson.id}
+              lesson={lesson}
+              prevLesson={prevLesson}
+              launchTarget={launchTarget}
+              onOpenPlacement={onOpenPlacement}
+            />
           );
         })}
       </div>
+    </section>
+  );
+}
 
-      <StudioDialog
+function PlacementTestDialog({
+  open,
+  onOpenChange,
+  placementLevel,
+  onSelectStage,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  placementLevel: number;
+  onSelectStage: (stage: number) => void;
+}) {
+  return (
+    <StudioDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Placement Test"
+      description="Already comfortable on drums? Pass a short scored passage (≥85% accuracy at target BPM) to unlock ahead."
+    >
+      <div className="space-y-3">
+        {PLACEMENT_TEST_STAGES.map((stage) => {
+          const passed = placementLevel >= stage.stage;
+          return (
+            <div
+              key={stage.stage}
+              className="sf-card-subtle p-4 flex items-center justify-between gap-3"
+            >
+              <div className="space-y-0.5">
+                <div className="text-sm font-extrabold text-[var(--sf-text)]">{stage.title}</div>
+                <p className="text-xs font-medium text-[var(--sf-muted)]">{stage.description}</p>
+              </div>
+              <StudioButton
+                size="sm"
+                variant={passed ? "secondary" : "primary"}
+                onClick={() => onSelectStage(stage.stage)}
+              >
+                {passed ? "Passed ✓" : "Play Test"}
+              </StudioButton>
+            </div>
+          );
+        })}
+      </div>
+    </StudioDialog>
+  );
+}
+
+function CurriculumPage() {
+  const store = useStickFlowStore();
+  const navigate = useNavigate();
+  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
+  const [placementOpen, setPlacementOpen] = useState(false);
+
+  const totalLessons = ALL_CURRICULUM_LESSONS.length;
+  const masteredCount = unlocks.masteredLessonIds.size;
+  const pct = Math.round((masteredCount / Math.max(1, totalLessons)) * 100);
+
+  return (
+    <div className="space-y-6">
+      <SectionBanner
+        tone="curriculum"
+        title="Curriculum"
+        subtitle="Master each lesson at ≥85% accuracy to unlock the next unit and advanced drill tiers."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/play"
+              search={{
+                kind: "lesson",
+                id: unlocks.nextRecommendedLesson.id,
+                returnTo: "/curriculum",
+              }}
+              className="no-underline"
+            >
+              <StudioButton variant="primary">
+                <Play className="h-4 w-4 fill-current" />
+                Play Next Lesson
+              </StudioButton>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setPlacementOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold transition cursor-pointer"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Placement Test ({store.progress.placementLevel}/3)
+            </button>
+          </div>
+        }
+      />
+
+      <div className="max-w-6xl mx-auto px-4 md:px-10 space-y-6">
+        <div className="sf-card p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1.5 flex-1 min-w-[220px]">
+            <div className="flex items-center justify-between text-sm font-extrabold">
+              <span className="text-[var(--sf-text)]">
+                {masteredCount} of {totalLessons} lessons mastered
+              </span>
+              <span className="font-mono text-[var(--sf-muted)]">{pct}%</span>
+            </div>
+            <StudioProgress value={pct} max={100} label="Curriculum mastery progress" />
+          </div>
+          <div className="text-xs font-bold text-[var(--sf-muted)]">
+            Up next:{" "}
+            <span className="text-[var(--sf-text)]">{unlocks.nextRecommendedLesson.title}</span>
+          </div>
+        </div>
+
+        <div className="space-y-5">
+          {CURRICULUM_UNITS.map((unit) => (
+            <UnitSectionCard
+              key={unit.unitNumber}
+              unit={unit}
+              unlocks={unlocks}
+              lessonProgress={store.progress.lessonProgress}
+              onOpenPlacement={() => setPlacementOpen(true)}
+            />
+          ))}
+        </div>
+      </div>
+
+      <PlacementTestDialog
         open={placementOpen}
         onOpenChange={setPlacementOpen}
-        title="Played Placement Test"
-        description="Already play drums? Pass a live scored check (≥85% accuracy at target BPM) to prove fundamentals and unlock ahead."
-      >
-        <div className="space-y-2.5">
-          {PLACEMENT_TEST_STAGES.map((stage) => {
-            const passed = store.progress.placementLevel >= stage.stage;
-            return (
-              <div
-                key={stage.stage}
-                className="sf-card-elevated p-3.5 flex items-center justify-between gap-3"
-              >
-                <div>
-                  <div className="text-sm font-bold text-[var(--sf-text)]">{stage.title}</div>
-                  <p className="text-xs text-[var(--sf-muted)] mt-0.5">{stage.description}</p>
-                </div>
-                <StudioButton
-                  size="sm"
-                  variant={passed ? "secondary" : "primary"}
-                  onClick={() => {
-                    setActivePlacement(stage);
-                    setPlacementOpen(false);
-                  }}
-                >
-                  {passed ? "Passed ✓" : "Play Test"}
-                </StudioButton>
-              </div>
-            );
-          })}
-        </div>
-      </StudioDialog>
+        placementLevel={store.progress.placementLevel}
+        onSelectStage={(stage) => {
+          setPlacementOpen(false);
+          void navigate({
+            to: "/play",
+            search: {
+              kind: "placement",
+              id: String(stage),
+              returnTo: "/curriculum",
+            },
+          });
+        }}
+      />
     </div>
   );
 }

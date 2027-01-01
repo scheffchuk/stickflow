@@ -91,7 +91,7 @@ export function classifySingleHit(
     latencyOffsetMs?: number;
     enforceSticking?: boolean;
   },
-): { verdict: NoteVerdictKind; offsetMs: number } | null {
+): { noteId: string; verdict: NoteVerdictKind; offsetMs: number } | null {
   const windows = TIMING_WINDOWS_MS[options.preset];
   const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
   const enforceSticking =
@@ -129,7 +129,7 @@ export function classifySingleHit(
           ? "early"
           : "late";
 
-  return { verdict, offsetMs: Math.round(closestDelta) };
+  return { noteId: closestNote.id, verdict, offsetMs: Math.round(closestDelta) };
 }
 
 export function gradePerformance(

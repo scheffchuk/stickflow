@@ -26,7 +26,7 @@ import {
   SliderTrack,
 } from "@ui-sdk/react/slider";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { X } from "lucide-react";
 import type * as React from "react";
 
 function cn(...classes: Array<string | false | null | undefined>): string {
@@ -50,17 +50,18 @@ export function StudioButton({
 }: StudioButtonProps) {
   const variantClasses: Record<StudioButtonVariant, string> = {
     primary:
-      "bg-[var(--sf-accent)] text-[var(--sf-accent-ink)] font-semibold hover:brightness-110 shadow-sm",
+      "bg-[var(--sf-accent)] text-[var(--sf-accent-ink)] font-extrabold hover:bg-[var(--sf-accent-hover)] shadow-sm active:scale-[0.98]",
     secondary:
-      "bg-[var(--sf-surface-2)] text-[var(--sf-text)] border border-[var(--sf-border)] hover:border-[var(--sf-accent)]/60",
+      "bg-[var(--sf-surface-2)] text-[var(--sf-text)] font-bold hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] active:scale-[0.98]",
     ghost:
-      "bg-transparent text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]",
-    danger: "bg-red-600/90 text-white hover:bg-red-500",
+      "bg-transparent text-[var(--sf-muted)] font-bold hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]",
+    danger:
+      "bg-[var(--sf-miss)] text-white font-bold hover:brightness-110 active:scale-[0.98]",
   };
   const sizeClasses: Record<StudioButtonSize, string> = {
-    sm: "px-2.5 py-1.5 text-xs rounded-lg gap-1.5",
-    md: "px-3.5 py-2 text-sm rounded-lg gap-2",
-    lg: "px-5 py-2.5 text-sm rounded-xl gap-2",
+    sm: "px-3 py-1.5 text-xs rounded-xl gap-1.5",
+    md: "px-4 py-2 text-sm rounded-xl gap-2",
+    lg: "px-6 py-3 text-base rounded-2xl gap-2.5",
   };
 
   return (
@@ -95,7 +96,7 @@ export function StudioSwitch({
         onCheckedChange={(next) => onCheckedChange(next)}
         aria-label={label}
         className={cn(
-          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+          "relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors",
           checked
             ? "bg-[var(--sf-accent)] border-[var(--sf-accent)]"
             : "bg-[var(--sf-surface-2)] border-[var(--sf-border)]",
@@ -103,12 +104,12 @@ export function StudioSwitch({
       >
         <SwitchThumb
           className={cn(
-            "block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform",
-            checked ? "translate-x-4" : "translate-x-0.5",
+            "block h-4 w-4 rounded-full bg-white shadow transition-transform",
+            checked ? "translate-x-5" : "translate-x-0.5",
           )}
         />
       </Switch>
-      <span className="text-xs font-medium text-[var(--sf-muted)]">{label}</span>
+      <span className="text-sm font-semibold text-[var(--sf-text)]">{label}</span>
     </label>
   );
 }
@@ -134,8 +135,8 @@ export function StudioSlider({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-xs">
-        <span className="text-[var(--sf-muted)] font-medium">{label}</span>
-        <span className="font-mono font-semibold text-[var(--sf-text)]">
+        <span className="text-[var(--sf-muted)] font-bold">{label}</span>
+        <span className="font-mono font-bold text-[var(--sf-text)]">
           {valueLabel ?? value}
         </span>
       </div>
@@ -148,7 +149,7 @@ export function StudioSlider({
         onValueChange={(next) => {
           if (typeof next === "number") onChange(next);
         }}
-        className="relative flex w-full touch-none select-none items-center py-1.5"
+        className="relative flex w-full touch-none select-none items-center py-2"
       >
         <SliderControl className="relative flex w-full items-center">
           <SliderTrack className="relative h-2 w-full overflow-hidden rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
@@ -159,7 +160,7 @@ export function StudioSlider({
           </SliderTrack>
           <SliderThumb
             style={{ left: `${pct}%` }}
-            className="absolute -translate-x-1/2 block h-4 w-4 rounded-full bg-white border-2 border-[var(--sf-accent)] shadow cursor-grab"
+            className="absolute -translate-x-1/2 block h-4.5 w-4.5 rounded-full bg-white border-2 border-[var(--sf-accent)] shadow cursor-grab"
           />
         </SliderControl>
       </Slider>
@@ -186,7 +187,7 @@ export function StudioProgress({
       aria-label={label ?? "Progress"}
       className={cn("w-full", className)}
     >
-      <ProgressTrack className="h-2 w-full overflow-hidden rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+      <ProgressTrack className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--sf-surface-2)]">
         <ProgressIndicator
           style={{ width: `${pct}%` }}
           className="h-full rounded-full bg-[var(--sf-accent)] transition-[width] duration-300"
@@ -214,16 +215,16 @@ export function StudioSegmented<T extends string>({
       onValueChange={(next) => {
         if (next) onValueChange(next);
       }}
-      className="inline-flex items-center rounded-lg bg-[var(--sf-surface-2)] p-1 border border-[var(--sf-border)] gap-1"
+      className="inline-flex flex-wrap items-center rounded-xl bg-[var(--sf-surface-2)] p-1 border border-[var(--sf-border-subtle)] gap-1"
     >
       {options.map((opt) => (
         <SegmentedControlItem
           key={opt.value}
           value={opt.value}
           className={cn(
-            "px-2.5 py-1 text-xs font-medium rounded-md transition cursor-pointer select-none",
+            "px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer select-none",
             value === opt.value
-              ? "bg-[var(--sf-accent)] text-[var(--sf-accent-ink)] font-semibold shadow-sm"
+              ? "bg-[var(--sf-surface)] text-[var(--sf-text)] shadow-sm"
               : "text-[var(--sf-muted)] hover:text-[var(--sf-text)]",
           )}
         >
@@ -252,14 +253,19 @@ export function StudioDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger ? <DialogTrigger render={<span className="inline-flex" />}>{trigger}</DialogTrigger> : null}
-      <DialogBackdrop className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs" />
+      <DialogBackdrop className="fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[2px]" />
       <DialogViewport className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <DialogContent className="sf-card w-full max-w-lg p-6 shadow-2xl space-y-4">
+        <DialogContent
+          className="sf-card w-full max-w-lg max-h-[88dvh] overflow-y-auto p-6 space-y-5"
+          style={{ boxShadow: "var(--sf-shadow-float)" }}
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <DialogTitle className="text-lg font-bold text-[var(--sf-text)]">{title}</DialogTitle>
+              <DialogTitle className="text-xl font-extrabold text-[var(--sf-text)]">
+                {title}
+              </DialogTitle>
               {description ? (
-                <DialogDescription className="text-xs text-[var(--sf-muted)] mt-1">
+                <DialogDescription className="text-sm text-[var(--sf-muted)] mt-1">
                   {description}
                 </DialogDescription>
               ) : null}
@@ -269,11 +275,11 @@ export function StudioDialog({
                 <button
                   type="button"
                   aria-label="Close dialog"
-                  className="rounded-lg px-2 py-1 text-xs text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] cursor-pointer"
+                  className="rounded-xl p-1.5 text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] cursor-pointer transition"
                 />
               }
             >
-              ✕
+              <X className="h-4 w-4" />
             </DialogClose>
           </div>
           {children}
@@ -282,5 +288,3 @@ export function StudioDialog({
     </Dialog>
   );
 }
-
-export { Tabs as StudioTabs, TabsList as StudioTabsList, TabsPanel as StudioTabsPanel, TabsTab as StudioTabsTab };

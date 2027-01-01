@@ -12,7 +12,7 @@ Read [PRINCIPLES.md](./PRINCIPLES.md), [DESIGN.md](./DESIGN.md), and [SECURITY.m
 
 ## Verification & Quality Budgets
 
-- Run `pnpm verify` (`tsc --noEmit`, `oxlint --deny-warnings`, `vitest run`, `vite build`, `knip`) and `pnpm run doctor` (`react-doctor -y`). Must exit `0`.
+- Run `pnpm verify` (`tsc --noEmit`, `oxlint --deny-warnings`, `vitest run`, `vite build`, `knip`) and `pnpm run doctor` (`react-doctor -y --blocking warning`). Must exit `0`.
 - **Merge policy:** Human-merge only: never auto-merge feature PRs, even via `full-send`.
 - **Budgets:** Zero `knip` unused files/exports; client JS initial chunk `< 450 KB` gzipped; unit tests cover every domain invariant in `src/domain/**`.
 

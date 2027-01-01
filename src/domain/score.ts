@@ -240,19 +240,6 @@ export const DRUM_PIECES: Record<DrumPiece, DrumPieceMeta> = {
   },
 };
 
-export const KIT_LANES: readonly DrumPiece[] = [
-  "crash",
-  "ride",
-  "hihat-closed",
-  "hihat-open",
-  "tom-high",
-  "tom-mid",
-  "snare",
-  "tom-floor",
-  "kick",
-  "hihat-pedal",
-];
-
 export const LEFT_HAND_KEY_CODES = new Set<string>([
   "Backquote",
   "Digit1",

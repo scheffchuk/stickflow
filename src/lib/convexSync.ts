@@ -25,6 +25,21 @@ export async function syncGuestAndPullCloud(): Promise<boolean> {
   if (!client) return false;
   const local = hydrateLocalStore();
   await client.mutation(api.progress.syncGuestProgress, buildConvexGuestSyncPayload(local));
+  if (local.customScores.length > 0) {
+    await Promise.all(
+      local.customScores.slice(0, 100).map((item) =>
+        client.mutation(api.progress.saveCustomScore, {
+          scoreId: item.score.id,
+          title: item.score.title,
+          mode: item.score.mode,
+          bpm: item.score.bpm,
+          bars: item.score.bars,
+          scoreJson: JSON.stringify(item.score),
+          source: item.source,
+        }),
+      ),
+    );
+  }
   const cloud = await client.query(api.progress.getMyProgress, {});
   if (cloud) {
     mergeCloudProgressIntoLocal(cloud);

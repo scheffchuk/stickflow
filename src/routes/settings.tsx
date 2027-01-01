@@ -12,9 +12,11 @@ import {
 import { TIMING_WINDOWS_MS, type TimingPreset } from "@/domain/grader";
 import {
   DRUM_PIECES,
+  MIDI_PRESETS,
   type DrumPiece,
   type MidiPresetId,
 } from "@/domain/score";
+import { syncGuestAndPullCloud } from "@/lib/convexSync";
 import {
   updateDailyGoal,
   updatePreferences,
@@ -61,8 +63,8 @@ function SettingsPage() {
   const [midiStatus, setMidiStatus] = useState<string>("Not connected");
   const [learningPiece, setLearningPiece] = useState<DrumPiece | null>(null);
   const [learningHand, setLearningHand] = useState<"L" | "R" | null>(null);
-  const [midiMap, setMidiMap] = useState(() => getMidiInputManager().getMapping());
-  const [handMap, setHandMap] = useState(() => getMidiInputManager().getHandMapping());
+  const midiMap = { ...MIDI_PRESETS[prefs.midiPreset].map, ...prefs.customMidiMap };
+  const handMap = prefs.midiHandMap;
 
   useEffect(() => {
     const midi = getMidiInputManager();
@@ -146,8 +148,6 @@ function SettingsPage() {
     setLearningPiece(piece);
     getMidiInputManager().startMidiLearn((noteNumber) => {
       getMidiInputManager().setCustomMapping(noteNumber, piece);
-      const updated = getMidiInputManager().getMapping();
-      setMidiMap(updated);
       updatePreferences({
         customMidiMap: { ...prefs.customMidiMap, [noteNumber]: piece },
       });
@@ -161,9 +161,9 @@ function SettingsPage() {
     setLearningHand(hand);
     getMidiInputManager().startMidiLearn((noteNumber) => {
       getMidiInputManager().setHandMapping(noteNumber, hand);
-      const updated = getMidiInputManager().getHandMapping();
-      setHandMap(updated);
-      updatePreferences({ midiHandMap: updated });
+      updatePreferences({
+        midiHandMap: { ...prefs.midiHandMap, [noteNumber]: hand },
+      });
       setLearningHand(null);
       setMidiStatus(`Mapped MIDI note ${noteNumber} → ${hand} Hand Sticking`);
     });
@@ -305,7 +305,10 @@ function SettingsPage() {
             <StudioSwitch
               label="Opt-in Daily Leaderboard"
               checked={prefs.leaderboardOptIn}
-              onCheckedChange={(v) => updatePreferences({ leaderboardOptIn: v })}
+              onCheckedChange={(v) => {
+                updatePreferences({ leaderboardOptIn: v });
+                void syncGuestAndPullCloud().catch(() => undefined);
+              }}
             />
           </div>
         </div>
@@ -332,7 +335,6 @@ function SettingsPage() {
             onValueChange={(preset) => {
               updatePreferences({ midiPreset: preset, customMidiMap: {} });
               getMidiInputManager().setPreset(preset);
-              setMidiMap(getMidiInputManager().getMapping());
             }}
             options={[
               { value: "gm", label: "General MIDI" },

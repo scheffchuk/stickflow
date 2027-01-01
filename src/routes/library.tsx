@@ -108,12 +108,15 @@ function LibraryEditorPage() {
       for (const piece of rows) {
         const cell = grid[`${piece}:${step}`];
         if (!cell?.active) continue;
+        const isFootPiece = piece === "kick" || piece === "hihat-pedal";
         notes.push({
           id: `ed-${idx++}`,
           beat,
           duration: stepBeats,
           piece,
-          hand: mode === "snare" ? (cell.hand ?? (step % 2 === 0 ? "R" : "L")) : undefined,
+          hand: isFootPiece
+            ? undefined
+            : (cell.hand ?? (mode === "snare" ? (step % 2 === 0 ? "R" : "L") : undefined)),
           accent: cell.accent,
           ghost: piece === "snare-ghost",
           grace: cell.grace,
@@ -148,13 +151,14 @@ function LibraryEditorPage() {
           grace,
         });
       }
+      const isFootPiece = piece === "kick" || piece === "hihat-pedal";
       return {
         ...prev,
         [key]: {
           active: nextActive,
           accent: brush === "accent",
           grace,
-          hand: mode === "snare" ? stickBrush : undefined,
+          hand: isFootPiece ? undefined : stickBrush,
         },
       };
     });
@@ -295,17 +299,15 @@ function LibraryEditorPage() {
                 { value: "drag", label: "Drag" },
               ]}
             />
-            {mode === "snare" ? (
-              <StudioSegmented<Hand>
-                ariaLabel="Sticking brush hand"
-                value={stickBrush}
-                onValueChange={setStickBrush}
-                options={[
-                  { value: "R", label: "R Hand" },
-                  { value: "L", label: "L Hand" },
-                ]}
-              />
-            ) : null}
+            <StudioSegmented<Hand>
+              ariaLabel="Sticking brush hand"
+              value={stickBrush}
+              onValueChange={setStickBrush}
+              options={[
+                { value: "R", label: "R Hand" },
+                { value: "L", label: "L Hand" },
+              ]}
+            />
             <StudioButton size="sm" variant="ghost" onClick={() => setGrid({})}>
               Clear Grid
             </StudioButton>
@@ -384,7 +386,7 @@ function LibraryEditorPage() {
                         ? "d"
                         : cell?.accent
                           ? ">"
-                          : mode === "snare" && cell?.hand
+                          : cell?.hand
                             ? cell.hand
                             : "•";
                     return (

@@ -236,7 +236,8 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
 
     if (options.mode === "kit") {
       const hhStep = options.level >= 2 ? 0.5 : 1;
-      const isTupletFillBar = options.level >= 6 && bar % 2 === 1 && barBeats >= 2;
+      const isTupletFillBar =
+        options.level >= 6 && (options.bars === 1 || bar % 2 === 1) && barBeats >= 2;
       const fillStartBeat = isTupletFillBar ? barBeats - 1 : barBeats;
 
       for (let b = 0; b < fillStartBeat - 1e-4; b += hhStep) {
@@ -486,9 +487,10 @@ export function buildParrotScore(options: {
     includeRests: true,
   });
 
+  const bars = options.bars ?? 1;
   return {
     ...base,
-    id: `parrot-${options.mode}-l${options.level}-s${options.seed}`,
+    id: `parrot-${options.mode}-l${options.level}-${bars}b-s${options.seed}`,
     title: `Rhythm Parrot (${options.mode === "kit" ? "Kit Groove" : "Snare"}) · Level ${options.level}`,
     subtitle: "Listen first, then echo back by ear",
     tags: ["parrot", options.mode, `level-${options.level}`],

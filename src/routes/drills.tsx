@@ -421,6 +421,7 @@ function ParrotDrillPanel({
         score={score}
         hideNotation={hideNotation}
         overrideGuideNotes={false}
+        disabledPlay={listening}
         onTakeComplete={(res) => {
           setPhase("revealed");
           if (res.accuracy >= 85) {

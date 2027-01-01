@@ -11,7 +11,10 @@ import {
 } from "@/domain/generators";
 import type { ScoreMode } from "@/domain/score";
 import { isConvexConfigured } from "@/lib/auth";
-import { fetchDailyLeaderboardFromConvex } from "@/lib/convexSync";
+import {
+  fetchDailyLeaderboardFromConvex,
+  syncGuestAndPullCloud,
+} from "@/lib/convexSync";
 import {
   todayYmd,
   updatePreferences,
@@ -147,7 +150,10 @@ function DailyChallengePage() {
           <StudioSwitch
             label="Opt-in Leaderboard"
             checked={store.preferences.leaderboardOptIn}
-            onCheckedChange={(v) => updatePreferences({ leaderboardOptIn: v })}
+            onCheckedChange={(v) => {
+              updatePreferences({ leaderboardOptIn: v });
+              void syncGuestAndPullCloud().catch(() => undefined);
+            }}
           />
           <StudioButton variant="secondary" size="sm" onClick={() => void copyShareLink()}>
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}

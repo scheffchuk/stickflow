@@ -121,9 +121,12 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
   });
 
   it("builds Parrot echo scores and deterministic Daily Challenge scores", () => {
-    const parrotKit = buildParrotScore({ seed: 123, level: 2, mode: "kit", bpm: 90 });
-    expect(parrotKit.bars).toBe(1);
-    expect(parrotKit.notes.length).toBeGreaterThan(0);
+    const parrotKit1 = buildParrotScore({ seed: 123, level: 7, mode: "kit", bpm: 90, bars: 1 });
+    const parrotKit2 = buildParrotScore({ seed: 123, level: 7, mode: "kit", bpm: 90, bars: 2 });
+    expect(parrotKit1.bars).toBe(1);
+    expect(parrotKit2.bars).toBe(2);
+    expect(parrotKit1.id).not.toBe(parrotKit2.id);
+    expect(parrotKit1.notes.some((n) => n.tuplet?.actual === 5)).toBe(true);
 
     const d1 = buildDailyChallengeScore("2027-01-01");
     const d2 = buildDailyChallengeScore("2027-01-01");

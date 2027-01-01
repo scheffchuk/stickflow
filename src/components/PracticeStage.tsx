@@ -62,6 +62,7 @@ interface PracticeStageProps {
   };
   hideNotation?: boolean;
   overrideGuideNotes?: boolean;
+  disabledPlay?: boolean;
   onTakeComplete?: (result: PerformanceResult, xpGained: number, newlyMastered: boolean) => void;
 }
 
@@ -81,6 +82,7 @@ function PracticeStageInner({
   placementMeta,
   hideNotation = false,
   overrideGuideNotes,
+  disabledPlay = false,
   onTakeComplete,
 }: PracticeStageProps) {
   const store = useStickFlowStore();
@@ -131,6 +133,7 @@ function PracticeStageInner({
     missedOverride === null && clampedStartBar === 1 && clampedEndBar === score.bars;
 
   const hitsRef = useRef<HitEvent[]>([]);
+  const lastCompletedCycleHitsRef = useRef<HitEvent[]>([]);
   const playStartSecRef = useRef(0);
   const cycleSecRef = useRef(0);
   const rafRef = useRef<number | null>(null);
@@ -219,11 +222,13 @@ function PracticeStageInner({
   );
 
   const stopPlayback = useCallback((gradeIfLooped = false) => {
+    const hitsToGrade =
+      hitsRef.current.length > 0 ? hitsRef.current : lastCompletedCycleHitsRef.current;
     const shouldGradeLoop =
       gradeIfLooped &&
       isPlayingRef.current &&
       (loopEnabledRef.current || speedTrainerRef.current.enabled) &&
-      hitsRef.current.length > 0 &&
+      hitsToGrade.length > 0 &&
       !playAlongSelfCheck;
 
     getDrumAudioEngine().stop();
@@ -238,7 +243,7 @@ function PracticeStageInner({
       const target = effectiveScoreRef.current;
       const runBpm = bpmRef.current;
       const lane = lastHitLaneRef.current;
-      const result = gradePerformance(target, hitsRef.current, {
+      const result = gradePerformance(target, hitsToGrade, {
         bpm: runBpm,
         preset: prefs.timingPreset,
         inputLane: lane,
@@ -249,12 +254,13 @@ function PracticeStageInner({
       const { xpGained, newlyMastered } = recordScoredTake({
         result,
         durationMinutes: Math.max(0.5, (totalBeats(target) * (60 / runBpm)) / 60),
-        rudimentId,
+        rudimentId: isWholeScore ? rudimentId : undefined,
       });
       setLastResult({ result, xpGained, newlyMastered });
       onTakeComplete?.(result, xpGained, newlyMastered);
     }
   }, [
+    isWholeScore,
     onTakeComplete,
     playAlongSelfCheck,
     prefs.latencyOffsetMs,
@@ -291,16 +297,22 @@ function PracticeStageInner({
       setLastResult({ result, xpGained, newlyMastered });
       onTakeComplete?.(result, xpGained, newlyMastered);
 
-      if (dailyDateKey && isWholeScore && prefs.leaderboardOptIn) {
-        void submitDailyScoreToConvex({
-          dateKey: dailyDateKey,
-          displayName: prefs.displayName,
-          accuracy: result.accuracy,
-          bpm: result.bpm,
-          inputLane: result.inputLane,
-        }).catch(() => undefined);
-      }
-      void syncGuestAndPullCloud().catch(() => undefined);
+      void (async () => {
+        try {
+          await syncGuestAndPullCloud();
+          if (dailyDateKey && isWholeScore && prefs.leaderboardOptIn) {
+            await submitDailyScoreToConvex({
+              dateKey: dailyDateKey,
+              displayName: prefs.displayName,
+              accuracy: result.accuracy,
+              bpm: result.bpm,
+              inputLane: result.inputLane,
+            });
+          }
+        } catch {
+          return;
+        }
+      })();
     },
     [
       dailyDateKey,
@@ -329,6 +341,7 @@ function PracticeStageInner({
       const engine = getDrumAudioEngine();
       engine.ensureContext();
       hitsRef.current = [];
+      lastCompletedCycleHitsRef.current = [];
       setLastResult(null);
       setLiveFeedback(null);
 
@@ -347,6 +360,9 @@ function PracticeStageInner({
         loop: isLooped,
         onCycleComplete: () => {
           const cycleHits = hitsRef.current;
+          if (cycleHits.length > 0) {
+            lastCompletedCycleHitsRef.current = cycleHits;
+          }
           hitsRef.current = [];
           if (!speedTrainerRef.current.enabled || playAlongSelfCheck) return;
           const cycleRes = gradePerformance(targetScore, cycleHits, {
@@ -435,7 +451,7 @@ function PracticeStageInner({
       if (e.code === "Enter") {
         e.preventDefault();
         if (isPlayingRef.current) stopPlayback(true);
-        else startPlayback();
+        else if (!disabledPlay) startPlayback();
         return;
       }
 
@@ -443,7 +459,7 @@ function PracticeStageInner({
         if (e.code === "Space") {
           e.preventDefault();
           if (isPlayingRef.current) stopPlayback(true);
-          else startPlayback();
+          else if (!disabledPlay) startPlayback();
           return;
         }
         if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -466,7 +482,7 @@ function PracticeStageInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effectiveScore.mode, registerHit, startPlayback, stopPlayback]);
+  }, [disabledPlay, effectiveScore.mode, registerHit, startPlayback, stopPlayback]);
 
   const toggleMic = async () => {
     if (micActive) {
@@ -513,12 +529,13 @@ function PracticeStageInner({
           <div className="flex flex-wrap items-center gap-2">
             <StudioButton
               variant="primary"
+              disabled={!isPlaying && disabledPlay}
               onClick={() => (isPlaying ? stopPlayback(true) : startPlayback())}
             >
               {isPlaying ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               {isPlaying ? "Stop" : "Play (Enter)"}
             </StudioButton>
-            <StudioButton variant="secondary" onClick={() => startPlayback()}>
+            <StudioButton variant="secondary" disabled={disabledPlay} onClick={() => startPlayback()}>
               <RotateCcw className="h-3.5 w-3.5" />
               Restart
             </StudioButton>

@@ -4,6 +4,7 @@ import {
   createOnsetDetectorState,
   DEFAULT_MIC_REFRACTORY_MS,
   DEFAULT_MIC_THRESHOLD,
+  resolveOnsetAudioTime,
   type OnsetDetectorConfig,
   type OnsetDetectorState,
 } from "@/domain/onsetDetection";
@@ -36,7 +37,7 @@ class StickFlowOnsetMeter extends AudioWorkletProcessor {
     }
     if (peak > this._accPeak) this._accPeak = peak;
     this._frames += 1;
-    if (peak >= 0.005 || this._frames >= 2) {
+    if (peak >= 0.003 || this._frames >= 2) {
       this.port.postMessage({ peak: this._accPeak, time: currentTime });
       this._accPeak = 0;
       this._frames = 0;
@@ -47,12 +48,12 @@ class StickFlowOnsetMeter extends AudioWorkletProcessor {
 registerProcessor("${WORKLET_PROCESSOR_NAME}", StickFlowOnsetMeter);
 `;
 
-function configureBrowserAudioSession(): void {
+function setBrowserAudioSession(type: "play-and-record" | "auto"): void {
   if (typeof navigator === "undefined") return;
   const nav = navigator as Navigator & { audioSession?: { type: string } };
   if (!nav.audioSession) return;
   try {
-    nav.audioSession.type = "play-and-record";
+    nav.audioSession.type = type;
   } catch {
     // Ignore unsupported audioSession.type values
   }
@@ -68,7 +69,6 @@ async function requestMicStream(): Promise<MediaStream> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("Microphone capture is not supported in this browser.");
   }
-  configureBrowserAudioSession();
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -97,6 +97,8 @@ export class MicOnsetDetector {
   private workletWatchdogId: number | null = null;
   private stateChangeHandler: (() => void) | null = null;
   private visibilityHandler: (() => void) | null = null;
+  private trackEndedCleanups: (() => void)[] = [];
+  private startGeneration = 0;
   private active = false;
   private state: OnsetDetectorState = createOnsetDetectorState();
   private config: MicOnsetConfig = {
@@ -121,13 +123,27 @@ export class MicOnsetDetector {
     callbacks: {
       onOnset: (audioTimeSec: number, amplitude: number) => void;
       onLevel?: (level: number) => void;
+      onEnded?: () => void;
     },
   ): Promise<void> {
     this.stop();
+    const generation = ++this.startGeneration;
 
     await ensureContextRunning(ctx);
     const stream = await requestMicStream();
+
+    if (generation !== this.startGeneration) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
+    setBrowserAudioSession("play-and-record");
     await ensureContextRunning(ctx);
+
+    if (generation !== this.startGeneration) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
 
     this.ctx = ctx;
     this.stream = stream;
@@ -150,10 +166,20 @@ export class MicOnsetDetector {
       document.addEventListener("visibilitychange", handleVisibility);
     }
 
+    for (const track of stream.getAudioTracks()) {
+      const handleEnded = () => {
+        if (!this.active) return;
+        this.stop();
+        callbacks.onEnded?.();
+      };
+      track.addEventListener("ended", handleEnded);
+      this.trackEndedCleanups.push(() => track.removeEventListener("ended", handleEnded));
+    }
+
     const source = ctx.createMediaStreamSource(stream);
     const highpass = ctx.createBiquadFilter();
     highpass.type = "highpass";
-    highpass.frequency.value = 100;
+    highpass.frequency.value = 80;
     highpass.Q.value = 0.7;
 
     const silentSink = ctx.createGain();
@@ -165,8 +191,14 @@ export class MicOnsetDetector {
     this.highpass = highpass;
     this.silentSink = silentSink;
 
-    const workletAttached = await this.tryAttachWorklet(ctx, highpass, silentSink, callbacks);
-    if (!workletAttached) {
+    const workletAttached = await this.tryAttachWorklet(
+      ctx,
+      highpass,
+      silentSink,
+      generation,
+      callbacks,
+    );
+    if (!workletAttached && this.active && generation === this.startGeneration) {
       this.attachAnalyserFallback(ctx, highpass, silentSink, callbacks);
     }
   }
@@ -187,6 +219,7 @@ export class MicOnsetDetector {
     ctx: AudioContext,
     inputNode: AudioNode,
     silentSink: GainNode,
+    generation: number,
     callbacks: {
       onOnset: (audioTimeSec: number, amplitude: number) => void;
       onLevel?: (level: number) => void;
@@ -197,21 +230,24 @@ export class MicOnsetDetector {
     }
     try {
       await this.ensureWorkletModuleLoaded(ctx);
-      if (!this.active) return true;
+      if (!this.active || generation !== this.startGeneration) return true;
 
       const node = new AudioWorkletNode(ctx, WORKLET_PROCESSOR_NAME);
       let lastLevelPostMs = 0;
-      let receivedAnyMessage = false;
+      let receivedLiveAudio = false;
 
       node.port.onmessage = (event: MessageEvent<{ peak: number; time: number }>) => {
         if (!this.active) return;
-        receivedAnyMessage = true;
-        if (this.workletWatchdogId !== null) {
-          window.clearTimeout(this.workletWatchdogId);
-          this.workletWatchdogId = null;
-        }
         const { peak, time } = event.data;
-        const nowMs = time * 1000;
+        if (peak > 0) {
+          receivedLiveAudio = true;
+          if (this.workletWatchdogId !== null) {
+            window.clearTimeout(this.workletWatchdogId);
+            this.workletWatchdogId = null;
+          }
+        }
+        const audioTimeSec = resolveOnsetAudioTime(time, ctx.currentTime);
+        const nowMs = audioTimeSec * 1000;
         const result = analyzePeakForOnset(peak, nowMs, this.state, this.config);
         this.state = result.nextState;
 
@@ -221,7 +257,7 @@ export class MicOnsetDetector {
           callbacks.onLevel?.(result.level);
         }
         if (result.triggered) {
-          callbacks.onOnset(time, result.amplitude);
+          callbacks.onOnset(audioTimeSec, result.amplitude);
         }
       };
 
@@ -231,7 +267,7 @@ export class MicOnsetDetector {
 
       this.workletWatchdogId = window.setTimeout(() => {
         this.workletWatchdogId = null;
-        if (!this.active || receivedAnyMessage || this.analyser) return;
+        if (!this.active || receivedLiveAudio || this.analyser) return;
         if (this.workletNode) {
           this.workletNode.port.onmessage = null;
           this.workletNode.disconnect();
@@ -289,6 +325,8 @@ export class MicOnsetDetector {
   }
 
   stop(): void {
+    this.startGeneration += 1;
+    const wasActive = this.active || this.stream !== null;
     this.active = false;
     if (this.workletWatchdogId !== null) {
       window.clearTimeout(this.workletWatchdogId);
@@ -306,6 +344,8 @@ export class MicOnsetDetector {
       document.removeEventListener("visibilitychange", this.visibilityHandler);
     }
     this.visibilityHandler = null;
+    for (const cleanup of this.trackEndedCleanups) cleanup();
+    this.trackEndedCleanups = [];
     if (this.workletNode) {
       this.workletNode.port.onmessage = null;
       this.workletNode.disconnect();
@@ -322,5 +362,8 @@ export class MicOnsetDetector {
     this.analyser = null;
     this.silentSink = null;
     this.stream = null;
+    if (wasActive) {
+      setBrowserAudioSession("auto");
+    }
   }
 }

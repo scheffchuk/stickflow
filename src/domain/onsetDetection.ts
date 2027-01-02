@@ -1,6 +1,6 @@
-export const MIN_MIC_THRESHOLD = 0.008;
-export const MAX_MIC_THRESHOLD = 0.16;
-export const DEFAULT_MIC_THRESHOLD = 0.022;
+export const MIN_MIC_THRESHOLD = 0.003;
+export const MAX_MIC_THRESHOLD = 0.12;
+export const DEFAULT_MIC_THRESHOLD = 0.01;
 export const DEFAULT_MIC_REFRACTORY_MS = 55;
 
 export interface OnsetDetectorConfig {
@@ -40,7 +40,21 @@ export function thresholdToMicSensitivity(threshold: number): number {
 
 export function peakToMeterLevel(peak: number): number {
   if (!Number.isFinite(peak) || peak <= 0) return 0;
-  return Math.min(1, Math.sqrt(peak / 0.25));
+  return Math.min(1, Math.sqrt(peak / 0.18));
+}
+
+export function resolveOnsetAudioTime(
+  reportedTimeSec: number,
+  contextTimeSec: number,
+): number {
+  if (
+    Number.isFinite(reportedTimeSec) &&
+    reportedTimeSec > 0 &&
+    Math.abs(reportedTimeSec - contextTimeSec) <= 0.25
+  ) {
+    return reportedTimeSec;
+  }
+  return Number.isFinite(contextTimeSec) ? contextTimeSec : 0;
 }
 
 export function createOnsetDetectorState(): OnsetDetectorState {
@@ -96,7 +110,7 @@ export function analyzePeakForOnset(
     ? Math.max(0, Math.min(200, nowMs - state.lastSampleMs))
     : 10;
   const decayedEnvelope = state.decayEnvelope * Math.exp(-dtMs / 80);
-  const effectiveThreshold = Math.max(threshold, state.noiseFloor * 2.2 + 0.005);
+  const effectiveThreshold = Math.max(threshold, state.noiseFloor * 2.5 + 0.0025);
   const pastRefractory = nowMs - state.lastTriggerMs >= refractoryMs;
   const attackFloor = Math.max(decayedEnvelope, state.lastPeak);
   const isFreshAttack = state.armed || safePeak >= attackFloor * 1.35;

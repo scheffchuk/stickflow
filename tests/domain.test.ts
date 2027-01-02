@@ -24,8 +24,10 @@ import {
 } from "@/domain/generators";
 import {
   advanceSpeedTrainer,
+  describeUnmatchedHitOffset,
   gradeDropoutRun,
   gradePerformance,
+  resolveEffectiveLatencyOffsetMs,
   type HitEvent,
 } from "@/domain/grader";
 import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
@@ -260,6 +262,64 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
       inputLane: "midi",
     });
     expect(wrongPieceRes.wrongPieceCount).toBe(kitLesson.notes.length);
+  });
+
+  it("handles Lesson 1.1 whole-note mic hits with acoustic timing tolerance and short-lesson latency hints", () => {
+    const lesson1 = CURRICULUM_UNITS[0]!.lessons[0]!.score;
+    const bpm = lesson1.bpm;
+
+    // Slightly late mic hits (+100ms due to mobile round-trip latency) should still register as late, not 0% misses
+    const slightlyLateMicHits: HitEvent[] = lesson1.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, bpm) + 0.1,
+      piece: "snare",
+      velocity: 90,
+      inputLane: "mic",
+    }));
+    const slightlyLateRes = gradePerformance(lesson1, slightlyLateMicHits, {
+      bpm,
+      preset: "normal",
+      inputLane: "mic",
+      enforceSticking: lesson1.enforceSticking,
+    });
+    expect(slightlyLateRes.missCount).toBe(0);
+    expect(slightlyLateRes.lateCount).toBe(4);
+    expect(slightlyLateRes.accuracy).toBeGreaterThan(70);
+    expect(slightlyLateRes.calibrationHintMs).toBe(100);
+
+    // Heavily delayed Bluetooth mic hits (+190ms) miss the window but still surface a calibration hint on a 4-note lesson
+    const bluetoothMicHits: HitEvent[] = lesson1.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, bpm) + 0.19,
+      piece: "snare",
+      velocity: 90,
+      inputLane: "mic",
+    }));
+    const btRes = gradePerformance(lesson1, bluetoothMicHits, {
+      bpm,
+      preset: "normal",
+      inputLane: "mic",
+      enforceSticking: lesson1.enforceSticking,
+    });
+    expect(btRes.missCount).toBe(4);
+    expect(btRes.calibrationHintMs).toBe(190);
+
+    expect(resolveEffectiveLatencyOffsetMs(0, "mic", 64)).toBe(64);
+    expect(resolveEffectiveLatencyOffsetMs(0, "keys", 64)).toBe(0);
+    expect(resolveEffectiveLatencyOffsetMs(115, "mic", 64)).toBe(115);
+
+    const lateHit: HitEvent = {
+      timeSec: beatToSeconds(lesson1.notes[0]!.beat, bpm) + 0.185,
+      piece: "snare",
+      velocity: 90,
+      inputLane: "mic",
+    };
+    expect(describeUnmatchedHitOffset(lesson1, lateHit, { bpm })).toEqual({ offsetMs: 185 });
+    const farOffHit: HitEvent = {
+      timeSec: beatToSeconds(lesson1.notes[0]!.beat, bpm) + 1.5,
+      piece: "snare",
+      velocity: 90,
+      inputLane: "mic",
+    };
+    expect(describeUnmatchedHitOffset(lesson1, farOffHit, { bpm })).toBeNull();
   });
 
   it("grades Dropout silent-bar internal clock runs and applies latencyOffsetMs", () => {

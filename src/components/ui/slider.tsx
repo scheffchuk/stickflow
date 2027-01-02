@@ -1402,22 +1402,21 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
       min = 0,
       max = 100,
       step = 1,
-      variant = "pips",
+      variant: variantProp = "scrubber",
       label,
       formatValue = String,
       disabled = false,
       className,
+      "aria-label": ariaLabelProp,
       ...props
     },
     ref
   ) => {
-    // The value slot's reserved width, in ch: the longer of the scale's two
-    // ends, since a negative min prints a minus sign max doesn't have.
     const valueCh = Math.max(String(formatValue(min)).length, String(formatValue(max)).length);
     const containerRef = useRef<HTMLDivElement>(null);
-    // Row presses and the scrubber's handle strip track their drags apart.
     const dragging = useRef(false);
     const handleDragging = useRef(false);
+    const lastEmittedRef = useRef(value);
     const [isHovered, setIsHovered] = useState(false);
     const [isPressed, setIsPressed] = useState(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -1454,14 +1453,35 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
       [ref]
     );
 
+    const stepCount = step > 0 && max > min ? Math.round((max - min) / step) + 1 : 1;
+    const variant = variantProp === "pips" && stepCount <= 15 ? "pips" : "scrubber";
+
     const pipSteps = useMemo(
-      () => Array.from(
-        { length: Math.round((max - min) / step) + 1 },
-        (_, i) => min + i * step
-      ),
-      [min, max, step]
+      () =>
+        variant === "pips"
+          ? Array.from({ length: stepCount }, (_, i) => min + i * step)
+          : [],
+      [variant, stepCount, min, step]
     );
     const pipCount = pipSteps.length;
+
+    useEffect(() => {
+      lastEmittedRef.current = value;
+    }, [value]);
+
+    const toPercent = useCallback(
+      (v: number) => (max === min ? 0 : Math.max(0, Math.min(1, (v - min) / (max - min)))),
+      [min, max]
+    );
+
+    const emitIfChanged = useCallback(
+      (nextVal: number) => {
+        if (nextVal === lastEmittedRef.current) return;
+        lastEmittedRef.current = nextVal;
+        onChange(nextVal);
+      },
+      [onChange]
+    );
 
     // Fill motion value
     const fillPercent = useMotionValue(
@@ -1617,26 +1637,26 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
         e.preventDefault();
         dragging.current = true;
         setIsPressed(true);
-        // A press anywhere jumps to the snapped value; the fill springs there
-        // on spring.fast.
         const newVal = getValueFromX(e.clientX);
-        onChange(newVal);
-        const newPercent = Math.max(0, Math.min(1, (newVal - min) / (max - min)));
+        emitIfChanged(newVal);
+        const newPercent = toPercent(newVal);
         animate(fillPercent, newPercent, spring.fast);
         animate(zeroOffset, newVal === min ? zeroTarget : 0, spring.fast);
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        try {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic or non-capturable pointer events
+        }
       },
-      [disabled, getValueFromX, onChange, fillPercent, zeroOffset, zeroTarget, min, max]
+      [disabled, getValueFromX, emitIfChanged, toPercent, fillPercent, zeroOffset, zeroTarget, min]
     );
 
     const handlePointerMove = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
         if (!dragging.current) return;
         const newVal = getValueFromX(e.clientX);
-        onChange(newVal);
-        const newPercent = Math.max(0, Math.min(1, (newVal - min) / (max - min)));
-        // Scrubber: set directly, so the fill stays glued to the cursor.
-        // Pips: spring per snap, so each jump between pips eases.
+        emitIfChanged(newVal);
+        const newPercent = toPercent(newVal);
         if (variant === "scrubber") {
           fillPercent.set(newPercent);
         } else {
@@ -1644,20 +1664,15 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
         }
         animate(zeroOffset, newVal === min ? zeroTarget : 0, spring.fast);
       },
-      [getValueFromX, onChange, variant, fillPercent, zeroOffset, zeroTarget, min, max]
+      [getValueFromX, emitIfChanged, toPercent, variant, fillPercent, zeroOffset, zeroTarget, min]
     );
 
-    // No settle step on release: every move already landed on a snapped value.
     const handlePointerUp = useCallback(() => {
       dragging.current = false;
       setIsPressed(false);
       setHoverPreview(null);
     }, []);
 
-    // Resize handle drag handlers (direct cursor position)
-    // Unlike a row press, grabbing the handle sets the fill from the first
-    // event with no spring; stopPropagation keeps the row's press handler
-    // from also firing.
     const handleResizePointerDown = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
         if (disabled) return;
@@ -1667,23 +1682,27 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
         handleDragging.current = true;
         setIsPressed(true);
         const newVal = getValueFromX(e.clientX);
-        onChange(newVal);
-        fillPercent.set(Math.max(0, Math.min(1, (newVal - min) / (max - min))));
+        emitIfChanged(newVal);
+        fillPercent.set(toPercent(newVal));
         animate(zeroOffset, newVal === min ? zeroTarget : 0, spring.fast);
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        try {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic or non-capturable pointer events
+        }
       },
-      [disabled, getValueFromX, onChange, fillPercent, zeroOffset, zeroTarget, min, max]
+      [disabled, getValueFromX, emitIfChanged, toPercent, fillPercent, zeroOffset, zeroTarget, min]
     );
 
     const handleResizePointerMove = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
         if (!handleDragging.current) return;
         const newVal = getValueFromX(e.clientX);
-        onChange(newVal);
-        fillPercent.set(Math.max(0, Math.min(1, (newVal - min) / (max - min))));
+        emitIfChanged(newVal);
+        fillPercent.set(toPercent(newVal));
         animate(zeroOffset, newVal === min ? zeroTarget : 0, spring.fast);
       },
-      [getValueFromX, onChange, fillPercent, zeroOffset, zeroTarget, min, max]
+      [getValueFromX, emitIfChanged, toPercent, fillPercent, zeroOffset, zeroTarget, min]
     );
 
     const handleResizePointerUp = useCallback(() => {
@@ -1709,7 +1728,9 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
     return (
       <div
         className="relative w-full touch-none"
-        onPointerEnter={() => { if (!disabled) setIsHovered(true); }}
+        onPointerEnter={(e) => {
+          if (!disabled && e.pointerType === "mouse") setIsHovered(true);
+        }}
         onPointerLeave={() => {
           if (!disabled) {
             setIsHovered(false);
@@ -1721,12 +1742,9 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
           computeHoverPreview(e.clientX);
         }}
       >
-        {/* Extended hit area — 8px beyond each edge */}
-        {/* The row paints over its middle, so this only catches the 8px
-            gutters, which getValueFromX clamps to min or max. */}
         <div
           className="absolute cursor-ew-resize"
-          style={{ left: -8, right: -8, top: 0, bottom: 0 }}
+          style={{ left: -8, right: -8, top: -6, bottom: -6 }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -1810,7 +1828,7 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
             </SliderPrimitive.Track>
             <SliderPrimitive.Thumb
               index={0}
-              aria-label={label}
+              aria-label={ariaLabelProp ?? label}
               className="block outline-none"
               onFocus={(e) => {
                 if ((e.currentTarget as HTMLElement).matches(":focus-visible")) setIsFocused(true);
@@ -2071,7 +2089,7 @@ interface SliderProps extends SliderEngineProps {
 }
 
 const Slider = forwardRef<HTMLDivElement, SliderProps>(
-  ({ size, variant = "pips", ...props }, ref) => {
+  ({ size, variant = "scrubber", ...props }, ref) => {
     // `size` and `variant` come off first, so neither reaches the compact
     // engine's root div.
     const resolved = useSizeVariant(size);

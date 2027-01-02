@@ -78,6 +78,8 @@ export function useTodayYmd(): string {
   return useSyncExternalStore(noopDateSubscribe, todayYmd, () => UTC_SERVER_DATE);
 }
 
+export const MIC_THRESHOLD_VERSION = 3;
+
 function createInitialState(): LocalStoreState {
   return {
     progress: {
@@ -116,7 +118,7 @@ function createInitialState(): LocalStoreState {
       customMidiMap: {},
       midiHandMap: { ...DEFAULT_MIDI_HAND_MAP },
       micThreshold: DEFAULT_MIC_THRESHOLD,
-      micThresholdVersion: 2,
+      micThresholdVersion: MIC_THRESHOLD_VERSION,
       micRefractoryMs: DEFAULT_MIC_REFRACTORY_MS,
       showBeginnerOverlay: false,
       showStickingLabels: true,
@@ -189,11 +191,11 @@ export function hydrateLocalStore(): LocalStoreState {
         preferences: {
           ...base.preferences,
           ...parsed.preferences,
-          ...(parsed.preferences?.micThresholdVersion === 2
+          ...(parsed.preferences?.micThresholdVersion === MIC_THRESHOLD_VERSION
             ? {}
             : {
                 micThreshold: DEFAULT_MIC_THRESHOLD,
-                micThresholdVersion: 2,
+                micThresholdVersion: MIC_THRESHOLD_VERSION,
               }),
         },
         customScores: Array.isArray(parsed.customScores) ? parsed.customScores : [],

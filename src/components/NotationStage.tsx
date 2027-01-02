@@ -25,6 +25,7 @@ export interface LiveFeedbackBanner {
   verdict: NoteVerdictKind;
   offsetMs: number | null;
   pieceLabel: string;
+  labelOverride?: string;
 }
 
 export interface NotationStageHandle {
@@ -46,6 +47,7 @@ interface NotationStageProps {
   isPlaying?: boolean;
   continuousLoop?: boolean;
   idlePrompt?: React.ReactNode;
+  liveStatusPrompt?: React.ReactNode;
   theme: "dark" | "light";
 }
 
@@ -671,7 +673,7 @@ function LiveFeedbackPill({
         fontVariationSettings: fontWeights.semibold,
       }}
     >
-      {formatVerdictLabel(liveFeedback.verdict)}
+      {liveFeedback.labelOverride ?? formatVerdictLabel(liveFeedback.verdict)}
       {offsetText}
     </div>
   );
@@ -742,11 +744,10 @@ function paintSvgNoteColor(el: SVGElement, color: string): void {
   });
 }
 
-function updateTrackAndProgress(params: {
+function updateTrackPosition(params: {
   beat: number | null;
   continuousLoop: boolean;
   track: HTMLDivElement | null;
-  progressEl: HTMLDivElement | null;
   idleVisualX: number | null;
   anchors: readonly PlayheadAnchor[];
   playheadX: number;
@@ -757,7 +758,6 @@ function updateTrackAndProgress(params: {
     beat,
     continuousLoop,
     track,
-    progressEl,
     idleVisualX,
     anchors,
     playheadX,
@@ -777,10 +777,108 @@ function updateTrackAndProgress(params: {
           );
     track.style.transform = `translate3d(${-(targetVisualX - playheadX)}px, 0, 0)`;
   }
-  if (progressEl) {
-    progressEl.style.transform = `scaleX(${mapped.progressPct / 100})`;
-  }
   return { activeCycle: mapped.activeCycle, cycleCount: mapped.cycleCount };
+}
+
+function NotationStageFooter({
+  isPlaying,
+  idlePrompt,
+  liveStatusPrompt,
+}: {
+  isPlaying: boolean;
+  idlePrompt?: React.ReactNode;
+  liveStatusPrompt?: React.ReactNode;
+}) {
+  if (!idlePrompt && !liveStatusPrompt) return null;
+  const content = isPlaying ? (liveStatusPrompt ?? idlePrompt) : idlePrompt;
+  return (
+    <div
+      className={cn(
+        "flex h-10 items-center justify-center overflow-hidden border-t border-border/60 bg-hover px-3 text-center text-muted-foreground sm:px-4",
+        typeClass("caption"),
+      )}
+    >
+      {content}
+    </div>
+  );
+}
+
+function NotationStageViewport({
+  hideNotation,
+  isCompact,
+  isPlaying,
+  stageLoading,
+  visualHeight,
+  visualWidth,
+  playheadVisualX,
+  countInText,
+  liveFeedback,
+  effectiveTheme,
+  trackRef,
+  vexHostRef,
+}: {
+  hideNotation: boolean;
+  isCompact: boolean;
+  isPlaying: boolean;
+  stageLoading: boolean;
+  visualHeight: number;
+  visualWidth: number;
+  playheadVisualX: number;
+  countInText: string | null;
+  liveFeedback?: LiveFeedbackBanner | null;
+  effectiveTheme: "dark" | "light";
+  trackRef: React.RefObject<HTMLDivElement | null>;
+  vexHostRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div className="relative overflow-hidden" style={{ minHeight: visualHeight + 8 }}>
+      <StagePlayheadOverlay
+        hideNotation={hideNotation}
+        isCompact={isCompact}
+        isPlaying={isPlaying}
+        playheadVisualX={playheadVisualX}
+        countInText={countInText}
+        liveFeedback={liveFeedback}
+        effectiveTheme={effectiveTheme}
+      />
+
+      {stageLoading ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex flex-col justify-center gap-3 px-8"
+        >
+          <div className="h-px w-full bg-border/70" />
+          <div className="h-px w-full bg-border/70" />
+          <div className="h-px w-full bg-border/70" />
+        </div>
+      ) : null}
+
+      {hideNotation ? (
+        <div
+          className="flex items-center justify-center px-6 text-center"
+          style={{ minHeight: visualHeight + 8 }}
+        >
+          <p
+            className={cn(typeClass("title"), "text-muted-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            Notation hidden
+          </p>
+        </div>
+      ) : (
+        <div
+          ref={trackRef}
+          className="relative py-1"
+          style={{
+            width: `${visualWidth}px`,
+            willChange: isPlaying ? "transform" : undefined,
+          }}
+        >
+          <div ref={vexHostRef} className="relative z-0" />
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function NotationStage({
@@ -796,6 +894,7 @@ export function NotationStage({
   isPlaying = false,
   continuousLoop = false,
   idlePrompt,
+  liveStatusPrompt,
   theme,
 }: NotationStageProps) {
   const shape = useShape();
@@ -817,7 +916,6 @@ export function NotationStage({
 
   const vexHostRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
   const anchorsRef = useRef<PlayheadAnchor[]>([]);
   const cycleNoteElementsRef = useRef<Map<string, SVGElement>[]>([]);
   const cycleOneVerdictsRef = useRef<Map<string, NoteVerdictKind>>(new Map());
@@ -868,11 +966,10 @@ export function NotationStage({
 
   const applyBeatPosition = (beat: number | null) => {
     currentBeatRef.current = beat;
-    const { activeCycle, cycleCount } = updateTrackAndProgress({
+    const { activeCycle, cycleCount } = updateTrackPosition({
       beat,
       continuousLoop,
       track: trackRef.current,
-      progressEl: progressBarRef.current,
       idleVisualX: idleVisualXRef.current,
       anchors: anchorsRef.current,
       playheadX: playheadXRef.current,
@@ -1007,72 +1104,26 @@ export function NotationStage({
         </div>
       ) : null}
 
-      <div className="relative overflow-hidden" style={{ minHeight: visualHeight + 8 }}>
-        <StagePlayheadOverlay
-          hideNotation={hideNotation}
-          isCompact={isCompact}
-          isPlaying={isPlaying}
-          playheadVisualX={playheadVisualX}
-          countInText={countInText}
-          liveFeedback={liveFeedback}
-          effectiveTheme={effectiveTheme}
-        />
+      <NotationStageViewport
+        hideNotation={hideNotation}
+        isCompact={isCompact}
+        isPlaying={isPlaying}
+        stageLoading={stageLoading}
+        visualHeight={visualHeight}
+        visualWidth={visualWidth}
+        playheadVisualX={playheadVisualX}
+        countInText={countInText}
+        liveFeedback={liveFeedback}
+        effectiveTheme={effectiveTheme}
+        trackRef={trackRef}
+        vexHostRef={vexHostRef}
+      />
 
-        {stageLoading ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 flex flex-col justify-center gap-3 px-8"
-          >
-            <div className="h-px w-full bg-border/70" />
-            <div className="h-px w-full bg-border/70" />
-            <div className="h-px w-full bg-border/70" />
-          </div>
-        ) : null}
-
-        {hideNotation ? (
-          <div
-            className="flex items-center justify-center px-6 text-center"
-            style={{ minHeight: visualHeight + 8 }}
-          >
-            <p
-              className={cn(typeClass("title"), "text-muted-foreground")}
-              style={{ fontVariationSettings: fontWeights.semibold }}
-            >
-              Notation hidden
-            </p>
-          </div>
-        ) : (
-          <div
-            ref={trackRef}
-            className="relative py-1"
-            style={{
-              width: `${visualWidth}px`,
-              willChange: isPlaying ? "transform" : undefined,
-            }}
-          >
-            <div ref={vexHostRef} className="relative z-0" />
-          </div>
-        )}
-      </div>
-
-      {idlePrompt && !isPlaying ? (
-        <div
-          className={cn(
-            "flex items-center justify-center border-t border-border/60 bg-hover px-4 py-2 text-center text-muted-foreground",
-            typeClass("caption"),
-          )}
-        >
-          {idlePrompt}
-        </div>
-      ) : null}
-
-      <div className="h-1.5 w-full overflow-hidden bg-hover">
-        <div
-          ref={progressBarRef}
-          className="h-full w-full origin-left"
-          style={{ transform: "scaleX(0)", backgroundColor: "var(--fluid-accent)" }}
-        />
-      </div>
+      <NotationStageFooter
+        isPlaying={isPlaying}
+        idlePrompt={idlePrompt}
+        liveStatusPrompt={liveStatusPrompt}
+      />
     </div>
   );
 }

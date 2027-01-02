@@ -15,6 +15,7 @@ import {
   type UserProgressSnapshot,
 } from "@/domain/gamification";
 import type { PerformanceResult, TimingPreset } from "@/domain/grader";
+import { DEFAULT_MIC_REFRACTORY_MS, DEFAULT_MIC_THRESHOLD } from "@/domain/onsetDetection";
 import type { DrumScore, InputLane, MidiMap, MidiPresetId } from "@/domain/score";
 
 export interface CustomStoredScore {
@@ -33,10 +34,12 @@ export interface LocalDailyEntry {
 }
 
 export type ThemePreference = "system" | "dark" | "light";
+type PreferredInputMode = "mic" | "touch";
 
 export interface UserPreferences {
   displayName: string;
   theme: ThemePreference;
+  preferredInputMode: PreferredInputMode;
   timingPreset: TimingPreset;
   latencyOffsetMs: number;
   midiPreset: MidiPresetId;
@@ -106,13 +109,14 @@ function createInitialState(): LocalStoreState {
     preferences: {
       displayName: "Guest Drummer",
       theme: "system",
+      preferredInputMode: "mic",
       timingPreset: "normal",
       latencyOffsetMs: 0,
       midiPreset: "gm",
       customMidiMap: {},
       midiHandMap: { ...DEFAULT_MIDI_HAND_MAP },
-      micThreshold: 0.12,
-      micRefractoryMs: 55,
+      micThreshold: DEFAULT_MIC_THRESHOLD,
+      micRefractoryMs: DEFAULT_MIC_REFRACTORY_MS,
       showBeginnerOverlay: false,
       showStickingLabels: true,
       showCountSyllables: false,

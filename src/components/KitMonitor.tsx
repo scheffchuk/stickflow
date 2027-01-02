@@ -1,6 +1,8 @@
 import { SnareDrum3D } from "@/components/SnareDrum3D";
+import { SnareTouchSurface } from "@/components/SnareTouchSurface";
 import { InstrumentPad } from "@/components/ui/instrument-pad";
 import { DRUM_PIECES, type DrumPiece, type Hand, type ScoreMode } from "@/domain/score";
+import { useTouchPrimary } from "@/hooks/use-touch-primary";
 import { fontWeights } from "@/lib/font-weight";
 import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
@@ -10,12 +12,13 @@ export interface PadFlashState {
   id: number;
   piece: DrumPiece;
   hand?: Hand;
+  intensity?: number;
 }
 
 interface KitMonitorProps {
   mode: ScoreMode;
   activeFlashes: readonly PadFlashState[];
-  onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
+  onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
 }
 
 interface DesktopKitPadSpec {
@@ -70,61 +73,28 @@ function SnareDrumMonitor({
   onTriggerPad,
 }: {
   activeFlashes: readonly PadFlashState[];
-  onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
+  onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
 }) {
-  const shape = useShape();
-  const leftActive = hasFlash(activeFlashes, "snare", "L");
-  const rightActive = hasFlash(activeFlashes, "snare", "R");
+  const isTouchPrimary = useTouchPrimary();
 
   return (
-    <div className="w-full max-w-xl mx-auto flex flex-col items-center gap-2.5 select-none">
-      <SnareDrum3D activeFlashes={activeFlashes} onTriggerPad={onTriggerPad} />
+    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-between gap-2.5 select-none sm:flex-none sm:justify-center">
+      <SnareDrum3D
+        activeFlashes={activeFlashes}
+        onTriggerPad={onTriggerPad}
+        compactOnMobile
+      />
 
-      <div className="grid w-full max-w-md grid-cols-2 gap-3 sm:hidden">
-        <InstrumentPad
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onTriggerPad("snare", "L");
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onTriggerPad("snare", "L");
-          }}
-          className={cn(
-            "h-16 cursor-pointer select-none border-2 transition-colors duration-80",
-            typeClass("title"),
-            shape.container,
-          )}
-          style={{
-            borderColor: leftActive ? "var(--sf-early)" : "var(--border)",
-            backgroundColor: leftActive ? "var(--sf-early-soft)" : "var(--surface-3)",
-            color: "var(--sf-early)",
-            fontVariationSettings: fontWeights.semibold,
-          }}
-        >
-          Left (L)
-        </InstrumentPad>
-        <InstrumentPad
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onTriggerPad("snare", "R");
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onTriggerPad("snare", "R");
-          }}
-          className={cn(
-            "h-16 cursor-pointer select-none border-2 transition-colors duration-80",
-            typeClass("title"),
-            shape.container,
-          )}
-          style={{
-            borderColor: rightActive ? "var(--fluid-accent)" : "var(--border)",
-            backgroundColor: rightActive ? "var(--sf-perfect-soft)" : "var(--surface-3)",
-            color: "var(--fluid-accent)",
-            fontVariationSettings: fontWeights.semibold,
-          }}
-        >
-          Right (R)
-        </InstrumentPad>
+      <div
+        className={cn(
+          "w-full flex-1 flex-col",
+          isTouchPrimary ? "flex" : "flex sm:hidden",
+        )}
+      >
+        <SnareTouchSurface
+          activeFlashes={activeFlashes}
+          onTriggerPad={onTriggerPad}
+        />
       </div>
     </div>
   );
@@ -217,7 +187,7 @@ function DesktopDrumKitSvg({
   onTriggerPad,
 }: {
   activeFlashes: readonly PadFlashState[];
-  onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
+  onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
 }) {
   const shape = useShape();
   const kickActive = hasFlash(activeFlashes, "kick");
@@ -354,7 +324,7 @@ function MobileDrumKitGrid({
   onTriggerPad,
 }: {
   activeFlashes: readonly PadFlashState[];
-  onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
+  onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
 }) {
   const shape = useShape();
   return (
@@ -374,7 +344,7 @@ function MobileDrumKitGrid({
               if (e.detail === 0) onTriggerPad(item.piece);
             }}
             className={cn(
-              "min-h-[48px] cursor-pointer select-none border-2 px-2 py-2 transition-colors duration-80",
+              "min-h-[48px] cursor-pointer select-none touch-none border-2 px-2 py-2 transition-colors duration-80",
               typeClass("caption"),
               shape.container,
               isWide && "col-span-3",

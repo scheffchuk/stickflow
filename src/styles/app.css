@@ -115,6 +115,29 @@
   animation: sf-ripple 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes sf-touch-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.32);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.45);
+    opacity: 0;
+  }
+}
+
+.sf-touch-ripple {
+  animation: sf-touch-ripple 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-touch-ripple {
+    animation: none;
+    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.45;
+  }
+}
+
 @keyframes sf-pop {
   0% {
     transform: translateY(4px) scale(0.96);

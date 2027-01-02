@@ -26,7 +26,7 @@ export interface CreateSnare3DRendererOptions {
   isDark: boolean;
   reducedMotion: boolean;
   onReady?: () => void;
-  onFallback?: () => void;
+  onUnavailable?: () => void;
 }
 
 function uploadProceduralMesh(gpu: Gpu, mesh: ProceduralMeshData, label: string): Geometry {
@@ -86,7 +86,7 @@ export function createSnare3DRenderer(
 
   void (async () => {
     if (typeof navigator === "undefined" || !navigator.gpu) {
-      if (!disposed) opts.onFallback?.();
+      if (!disposed) opts.onUnavailable?.();
       return;
     }
 
@@ -304,7 +304,7 @@ export function createSnare3DRenderer(
       void acquired.lost.then(() => {
         if (!disposed) {
           ready = false;
-          opts.onFallback?.();
+          opts.onUnavailable?.();
         }
       });
 
@@ -313,7 +313,7 @@ export function createSnare3DRenderer(
       opts.onReady?.();
     } catch {
       if (!disposed) {
-        opts.onFallback?.();
+        opts.onUnavailable?.();
       }
     }
   })();

@@ -1,4 +1,6 @@
-export const DEFAULT_MIC_THRESHOLD = 0.06;
+export const MIN_MIC_THRESHOLD = 0.008;
+export const MAX_MIC_THRESHOLD = 0.16;
+export const DEFAULT_MIC_THRESHOLD = 0.022;
 export const DEFAULT_MIC_REFRACTORY_MS = 55;
 
 export interface OnsetDetectorConfig {
@@ -8,7 +10,10 @@ export interface OnsetDetectorConfig {
 
 export interface OnsetDetectorState {
   noiseFloor: number;
-  prevPeak: number;
+  decayEnvelope: number;
+  lastPeak: number;
+  armed: boolean;
+  lastSampleMs: number;
   lastTriggerMs: number;
   hasPrimed: boolean;
 }
@@ -20,10 +25,31 @@ export interface OnsetAnalysisResult {
   nextState: OnsetDetectorState;
 }
 
+export function micSensitivityToThreshold(sensitivityPct: number): number {
+  const clamped = Math.max(0, Math.min(100, sensitivityPct)) / 100;
+  const ratio = MAX_MIC_THRESHOLD / MIN_MIC_THRESHOLD;
+  return Number((MAX_MIC_THRESHOLD * Math.pow(ratio, -clamped)).toFixed(4));
+}
+
+export function thresholdToMicSensitivity(threshold: number): number {
+  const clamped = Math.max(MIN_MIC_THRESHOLD, Math.min(MAX_MIC_THRESHOLD, threshold));
+  const ratio = MAX_MIC_THRESHOLD / MIN_MIC_THRESHOLD;
+  const s = Math.log(MAX_MIC_THRESHOLD / clamped) / Math.log(ratio);
+  return Math.round(Math.max(0, Math.min(100, s * 100)));
+}
+
+export function peakToMeterLevel(peak: number): number {
+  if (!Number.isFinite(peak) || peak <= 0) return 0;
+  return Math.min(1, Math.sqrt(peak / 0.25));
+}
+
 export function createOnsetDetectorState(): OnsetDetectorState {
   return {
-    noiseFloor: 0.008,
-    prevPeak: 0,
+    noiseFloor: 0.004,
+    decayEnvelope: 0,
+    lastPeak: 0,
+    armed: true,
+    lastSampleMs: Number.NEGATIVE_INFINITY,
     lastTriggerMs: Number.NEGATIVE_INFINITY,
     hasPrimed: false,
   };
@@ -45,9 +71,9 @@ export function analyzePeakForOnset(
   config: OnsetDetectorConfig,
 ): OnsetAnalysisResult {
   const safePeak = Number.isFinite(peak) && peak > 0 ? Math.min(1, peak) : 0;
-  const threshold = Math.max(0.015, Math.min(0.6, config.threshold));
+  const threshold = Math.max(MIN_MIC_THRESHOLD, Math.min(0.6, config.threshold));
   const refractoryMs = Math.max(20, Math.min(250, config.refractoryMs));
-  const level = Math.min(1, safePeak * 3.2);
+  const level = peakToMeterLevel(safePeak);
 
   if (!state.hasPrimed) {
     return {
@@ -55,34 +81,52 @@ export function analyzePeakForOnset(
       amplitude: 0,
       level,
       nextState: {
-        noiseFloor: Math.min(safePeak, threshold * 0.5),
-        prevPeak: safePeak,
+        noiseFloor: Math.max(0.002, Math.min(safePeak, 0.05)),
+        decayEnvelope: safePeak,
+        lastPeak: safePeak,
+        armed: true,
+        lastSampleMs: nowMs,
         lastTriggerMs: nowMs - refractoryMs,
         hasPrimed: true,
       },
     };
   }
 
-  const effectiveThreshold = Math.max(threshold, state.noiseFloor * 2.4 + 0.01);
-  const isRisingTransient =
-    safePeak >= state.prevPeak * 1.35 || safePeak - state.prevPeak >= threshold * 0.4;
+  const dtMs = Number.isFinite(state.lastSampleMs)
+    ? Math.max(0, Math.min(200, nowMs - state.lastSampleMs))
+    : 10;
+  const decayedEnvelope = state.decayEnvelope * Math.exp(-dtMs / 80);
+  const effectiveThreshold = Math.max(threshold, state.noiseFloor * 2.2 + 0.005);
   const pastRefractory = nowMs - state.lastTriggerMs >= refractoryMs;
-  const triggered = safePeak >= effectiveThreshold && isRisingTransient && pastRefractory;
+  const attackFloor = Math.max(decayedEnvelope, state.lastPeak);
+  const isFreshAttack = state.armed || safePeak >= attackFloor * 1.35;
+  const triggered = safePeak >= effectiveThreshold && isFreshAttack && pastRefractory;
 
-  const noiseAlpha = safePeak < state.noiseFloor ? 0.18 : safePeak < effectiveThreshold ? 0.05 : 0.005;
-  const nextNoiseFloor = Math.max(
-    0.002,
-    Math.min(threshold * 0.85, state.noiseFloor * (1 - noiseAlpha) + safePeak * noiseAlpha),
-  );
-  const nextPrevPeak = triggered ? safePeak : Math.max(safePeak * 0.65, state.prevPeak * 0.45);
+  let nextNoiseFloor = state.noiseFloor;
+  if (!triggered) {
+    const timeConstMs =
+      safePeak < state.noiseFloor ? 120 : safePeak < effectiveThreshold ? 400 : 600;
+    const alpha = 1 - Math.exp(-dtMs / timeConstMs);
+    nextNoiseFloor = Math.max(
+      0.001,
+      Math.min(0.25, state.noiseFloor * (1 - alpha) + safePeak * alpha),
+    );
+  }
+
+  const rearmLevel = Math.max(effectiveThreshold * 0.7, nextNoiseFloor * 1.45);
+  const nextArmed = triggered ? false : safePeak <= rearmLevel ? true : state.armed;
+  const nextEnvelope = triggered ? safePeak : Math.max(decayedEnvelope, safePeak);
 
   return {
     triggered,
-    amplitude: triggered ? Math.min(1, Math.max(0.25, safePeak * 1.8)) : 0,
+    amplitude: triggered ? Math.min(1, Math.max(0.25, peakToMeterLevel(safePeak))) : 0,
     level,
     nextState: {
       noiseFloor: nextNoiseFloor,
-      prevPeak: nextPrevPeak,
+      decayEnvelope: nextEnvelope,
+      lastPeak: safePeak,
+      armed: nextArmed,
+      lastSampleMs: nowMs,
       lastTriggerMs: triggered ? nowMs : state.lastTriggerMs,
       hasPrimed: true,
     },

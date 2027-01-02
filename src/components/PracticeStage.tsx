@@ -71,6 +71,11 @@ import {
 } from "@/domain/grader";
 import { getYouTubeUrl, type LessonCoaching } from "@/domain/curriculum";
 import { formatTimerClock, resolveSessionTransitionKind } from "@/domain/dailySession";
+import {
+  micSensitivityToThreshold,
+  peakToMeterLevel,
+  thresholdToMicSensitivity,
+} from "@/domain/onsetDetection";
 import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatsPerMeasure,
@@ -485,18 +490,24 @@ function formatInputLane(lane: InputLane): string {
 interface MicLevelSource {
   getLevel: () => number;
   subscribe: (listener: (level: number) => void) => () => void;
+  subscribeHit: (listener: () => void) => () => void;
 }
 
 function MicLevelMeter({
   levelSource,
   threshold,
+  showHitDot = false,
 }: {
   levelSource: MicLevelSource;
   threshold?: number;
+  showHitDot?: boolean;
 }) {
   const fillRef = useRef<HTMLSpanElement | null>(null);
+  const dotRef = useRef<HTMLSpanElement | null>(null);
   const thresholdPct =
-    threshold !== undefined ? Math.max(4, Math.min(96, Math.round(threshold * 320))) : null;
+    threshold !== undefined
+      ? Math.max(4, Math.min(96, Math.round(peakToMeterLevel(threshold) * 100)))
+      : null;
 
   useEffect(() => {
     const apply = (level: number) => {
@@ -508,23 +519,53 @@ function MicLevelMeter({
     return levelSource.subscribe(apply);
   }, [levelSource]);
 
+  useEffect(() => {
+    if (!showHitDot) return;
+    let timerId: number | null = null;
+    const unsub = levelSource.subscribeHit(() => {
+      if (!dotRef.current) return;
+      dotRef.current.style.opacity = "1";
+      dotRef.current.style.transform = "scale(1.25)";
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        if (!dotRef.current) return;
+        dotRef.current.style.opacity = "0.25";
+        dotRef.current.style.transform = "scale(1)";
+        timerId = null;
+      }, 150);
+    });
+    return () => {
+      unsub();
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [levelSource, showHitDot]);
+
   return (
-    <span
-      aria-hidden="true"
-      className="relative inline-block h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-hover"
-    >
-      <span
-        ref={fillRef}
-        className="block h-full w-full origin-left rounded-full transition-transform duration-75 motion-reduce:transition-none"
-        style={{
-          transform: "scaleX(0)",
-          backgroundColor: "var(--fluid-accent)",
-        }}
-      />
-      {thresholdPct !== null ? (
+    <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1.5">
+      <span className="relative inline-block h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-hover">
         <span
-          className="absolute inset-y-0 w-0.5 bg-foreground/60"
-          style={{ left: `${thresholdPct}%` }}
+          ref={fillRef}
+          className="block h-full w-full origin-left rounded-full transition-transform duration-75 motion-reduce:transition-none"
+          style={{
+            transform: "scaleX(0)",
+            backgroundColor: "var(--fluid-accent)",
+          }}
+        />
+        {thresholdPct !== null ? (
+          <span
+            className="absolute inset-y-0 w-0.5 bg-foreground/60"
+            style={{ left: `${thresholdPct}%` }}
+          />
+        ) : null}
+      </span>
+      {showHitDot ? (
+        <span
+          ref={dotRef}
+          className="inline-block size-2 shrink-0 rounded-full transition-[opacity,transform] duration-100 motion-reduce:transition-none"
+          style={{
+            opacity: 0.25,
+            backgroundColor: "var(--fluid-accent)",
+          }}
         />
       ) : null}
     </span>
@@ -534,12 +575,14 @@ function MicLevelMeter({
 function SnareIdlePrompt({
   micActive,
   micLevelSource,
+  micThreshold,
   micError,
   preferredInputMode,
   isTouchPrimary,
 }: {
   micActive: boolean;
   micLevelSource: MicLevelSource;
+  micThreshold: number;
   micError: string | null;
   preferredInputMode: UserPreferences["preferredInputMode"];
   isTouchPrimary: boolean;
@@ -556,7 +599,7 @@ function SnareIdlePrompt({
           />
           Mic listening (Recommended)
         </span>
-        <MicLevelMeter levelSource={micLevelSource} />
+        <MicLevelMeter levelSource={micLevelSource} threshold={micThreshold} showHitDot />
         <span>Hit your practice pad or snare</span>
       </div>
     );
@@ -612,12 +655,14 @@ function StageIdlePrompt({
   mode,
   micActive,
   micLevelSource,
+  micThreshold,
   micError,
   preferredInputMode,
 }: {
   mode: DrumScore["mode"];
   micActive: boolean;
   micLevelSource: MicLevelSource;
+  micThreshold: number;
   micError: string | null;
   preferredInputMode: UserPreferences["preferredInputMode"];
 }) {
@@ -628,6 +673,7 @@ function StageIdlePrompt({
       <SnareIdlePrompt
         micActive={micActive}
         micLevelSource={micLevelSource}
+        micThreshold={micThreshold}
         micError={micError}
         preferredInputMode={preferredInputMode}
         isTouchPrimary={isTouchPrimary}
@@ -1318,7 +1364,7 @@ function StageCustomizeInputSection({
                 <span className={cn(typeClass("caption"), "text-muted-foreground")}>
                   Live level
                 </span>
-                <MicLevelMeter levelSource={micLevelSource} threshold={prefs.micThreshold} />
+                <MicLevelMeter levelSource={micLevelSource} threshold={prefs.micThreshold} showHitDot />
               </div>
             ) : null}
           </div>
@@ -1341,12 +1387,14 @@ function StageCustomizeInputSection({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Slider
                 label="Mic sensitivity"
-                value={Math.round(prefs.micThreshold * 100)}
-                min={2}
-                max={30}
+                value={thresholdToMicSensitivity(prefs.micThreshold)}
+                min={0}
+                max={100}
                 formatValue={(v) => `${v}%`}
                 onChange={(next) => {
-                  if (typeof next === "number") onChangeMicThreshold(next / 100);
+                  if (typeof next === "number") {
+                    onChangeMicThreshold(micSensitivityToThreshold(next));
+                  }
                 }}
               />
               <div className="flex flex-col gap-1">
@@ -1607,6 +1655,7 @@ function usePracticeMic(
   const micActiveRef = useRef(false);
   const micLevelRef = useRef(0);
   const micLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
+  const micHitListenersRef = useRef<Set<() => void>>(new Set());
   const startPromiseRef = useRef<Promise<boolean> | null>(null);
   const autoTriedRef = useRef(false);
   const onHitRef = useRef(onHit);
@@ -1623,6 +1672,12 @@ function usePracticeMic(
     }
   }, []);
 
+  const emitMicHit = useCallback(() => {
+    for (const listener of micHitListenersRef.current) {
+      listener();
+    }
+  }, []);
+
   const micLevelSource = useMemo<MicLevelSource>(
     () => ({
       getLevel: () => micLevelRef.current,
@@ -1630,6 +1685,12 @@ function usePracticeMic(
         micLevelListenersRef.current.add(listener);
         return () => {
           micLevelListenersRef.current.delete(listener);
+        };
+      },
+      subscribeHit: (listener) => {
+        micHitListenersRef.current.add(listener);
+        return () => {
+          micHitListenersRef.current.delete(listener);
         };
       },
     }),
@@ -1674,6 +1735,7 @@ function usePracticeMic(
         micRef.current.setConfig(configRef.current);
         await micRef.current.start(ctx, {
           onOnset: (audioTimeSec, amp) => {
+            emitMicHit();
             onHitRef.current("snare", "mic", Math.round(amp * 127), undefined, audioTimeSec);
           },
           onLevel: emitMicLevel,
@@ -1695,7 +1757,7 @@ function usePracticeMic(
 
     startPromiseRef.current = run;
     return run;
-  }, [emitMicLevel]);
+  }, [emitMicHit, emitMicLevel]);
 
   useEffect(() => {
     if (mode !== "snare" || prefs.preferredInputMode !== "mic" || micActiveRef.current) return;
@@ -1738,6 +1800,15 @@ function usePracticeMic(
     [startMic, stopMic],
   );
 
+  const needsStartBeforePlay = useCallback(
+    () =>
+      mode === "snare" &&
+      prefs.preferredInputMode === "mic" &&
+      !micActiveRef.current &&
+      !autoTriedRef.current,
+    [mode, prefs.preferredInputMode],
+  );
+
   const ensurePreferredMicForPlay = useCallback(async () => {
     if (mode !== "snare" || prefs.preferredInputMode !== "mic") return;
     if (micActiveRef.current || autoTriedRef.current) return;
@@ -1746,7 +1817,7 @@ function usePracticeMic(
   }, [mode, prefs.preferredInputMode, startMic]);
 
   const setMicThreshold = (threshold: number) => {
-    updatePreferences({ micThreshold: threshold });
+    updatePreferences({ micThreshold: threshold, micThresholdVersion: 2 });
     micRef.current?.setConfig({ threshold });
   };
 
@@ -1762,6 +1833,7 @@ function usePracticeMic(
     micError,
     toggleMic,
     selectInputMode,
+    needsStartBeforePlay,
     ensurePreferredMicForPlay,
     setMicThreshold,
     setMicRefractory,
@@ -2919,8 +2991,13 @@ function PracticeStageInner({
 
   const startPlaybackWithMic = useCallback(() => {
     getDrumAudioEngine().ensureContext();
+    if (mic.needsStartBeforePlay()) {
+      void mic.ensurePreferredMicForPlay().finally(() => {
+        session.startPlayback();
+      });
+      return;
+    }
     session.startPlayback();
-    void mic.ensurePreferredMicForPlay();
   }, [mic, session]);
 
   const flow = useStageSessionFlow({
@@ -2975,6 +3052,7 @@ function PracticeStageInner({
       mode={ctrl.effectiveScore.mode}
       micActive={mic.micActive}
       micLevelSource={mic.micLevelSource}
+      micThreshold={prefs.micThreshold}
       micError={mic.micError}
       preferredInputMode={prefs.preferredInputMode}
     />

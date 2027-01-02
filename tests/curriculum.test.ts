@@ -22,8 +22,8 @@ function midiHandForPiece(piece: DrumPiece) {
   return undefined;
 }
 
-describe("Dimitri Fantini curriculum", () => {
-  it("contains 8 progressive units and 32 unique lessons with valid YouTube citations", () => {
+describe("StickFlow curriculum", () => {
+  it("contains 8 progressive units and 32 unique lessons with valid YouTube references", () => {
     expect(CURRICULUM_UNITS).toHaveLength(8);
     expect(ALL_CURRICULUM_LESSONS).toHaveLength(32);
 

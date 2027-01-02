@@ -10,7 +10,7 @@ import {
   LogOut,
   Sliders,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { AuthDialog } from "@/components/AuthDialog";
 import { SidebarInsetTopbar } from "@/components/sidebar-app/inset-topbar";
 import { SidebarUserFooter } from "@/components/sidebar-app/user-footer";
@@ -90,36 +90,31 @@ function getRouteLabel(pathname: string): string {
 }
 
 function BrandMark() {
+  const maskId = useId();
   return (
-    <svg viewBox="0 0 28 28" aria-hidden="true" className="size-6 shrink-0">
-      <rect
-        x="2"
-        y="2"
-        width="24"
-        height="24"
-        rx="7"
-        fill="color-mix(in oklab, var(--fluid-accent) 16%, transparent)"
+    <svg viewBox="0 0 32 32" aria-hidden="true" className="size-6 shrink-0">
+      <defs>
+        <mask id={maskId}>
+          <rect width="32" height="32" fill="white" />
+          <path
+            d="M15.7 22.2L26.3 7.0"
+            stroke="black"
+            strokeWidth="5.6"
+            strokeLinecap="round"
+          />
+        </mask>
+      </defs>
+      <path
+        mask={`url(#${maskId})`}
+        d="M10.8 6.6C11.4 4.8 13.0 3.6 14.9 3.6H17.1C19.0 3.6 20.6 4.8 21.2 6.6L26.8 23.0C27.6 25.4 25.8 28 23.2 28H8.8C6.2 28 4.4 25.4 5.2 23.0L10.8 6.6Z"
+        fill="currentColor"
       />
-      <circle cx="14" cy="16.5" r="6.5" fill="var(--fluid-accent)" />
-      <ellipse cx="14" cy="14.5" rx="5.5" ry="2.6" fill="var(--background)" opacity="0.92" />
-      <line
-        x1="6.5"
-        y1="7"
-        x2="15.5"
-        y2="14"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <line
-        x1="21.5"
-        y1="7"
-        x2="12.5"
-        y2="14"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
+      <g transform="rotate(35 15.7 22.2)">
+        <path
+          d="M14.3 22.8C14.3 23.3 14.8 23.6 15.7 23.6C16.6 23.6 17.1 23.3 17.1 22.8L16.55 9.2L16.85 7.4C16.95 6.3 16.45 5.4 15.7 5.4C14.95 5.4 14.45 6.3 14.55 7.4L14.85 9.2L14.3 22.8Z"
+          fill="var(--fluid-accent)"
+        />
+      </g>
     </svg>
   );
 }
@@ -212,59 +207,38 @@ function StickFlowSidebar({
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="flex items-center gap-1 pr-1.5">
-          <SidebarUserFooter
-            name={displayName}
-            avatar={
-              <span className="flex size-5 items-center justify-center rounded-full bg-foreground text-[10px] text-background">
-                {initial}
-              </span>
-            }
-            className="min-w-0 flex-1"
-            menu={
-              <>
+        <SidebarUserFooter
+          name={displayName}
+          avatar={
+            <span className="flex size-5 items-center justify-center rounded-full bg-foreground text-[10px] text-background">
+              {initial}
+            </span>
+          }
+          menu={
+            <>
+              <MenuItem
+                index={0}
+                icon={signedInUser ? UserIcon : LogIn}
+                label={signedInUser ? "Account" : "Sign in"}
+                onSelect={onOpenAuth}
+              />
+              <MenuItem
+                index={1}
+                icon={SettingsIcon}
+                label="Settings"
+                onSelect={() => void navigate({ to: "/settings" })}
+              />
+              {signedInUser ? (
                 <MenuItem
-                  index={0}
-                  icon={signedInUser ? UserIcon : LogIn}
-                  label={signedInUser ? "Account" : "Sign in"}
-                  onSelect={onOpenAuth}
+                  index={2}
+                  icon={LogOut}
+                  label="Sign out"
+                  onSelect={onSignOut}
                 />
-                <MenuItem
-                  index={1}
-                  icon={SettingsIcon}
-                  label="Settings"
-                  onSelect={() => void navigate({ to: "/settings" })}
-                />
-                {signedInUser ? (
-                  <MenuItem
-                    index={2}
-                    icon={LogOut}
-                    label="Sign out"
-                    onSelect={onSignOut}
-                  />
-                ) : null}
-              </>
-            }
-          />
-
-          <Tooltip content="Settings" side="top">
-            <Button
-              variant="ghost"
-              size="icon-compact"
-              aria-label="Settings"
-              active={pathname.startsWith("/settings")}
-              render={
-                <Link
-                  to="/settings"
-                  aria-current={pathname.startsWith("/settings") ? "page" : undefined}
-                />
-              }
-              nativeButton={false}
-            >
-              <SettingsIcon />
-            </Button>
-          </Tooltip>
-        </div>
+              ) : null}
+            </>
+          }
+        />
       </SidebarFooter>
     </Sidebar>
   );

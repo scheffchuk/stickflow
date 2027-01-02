@@ -11,6 +11,9 @@ import {
 export type MicOnsetConfig = OnsetDetectorConfig;
 
 const WORKLET_PROCESSOR_NAME = "stickflow-onset-meter";
+const WORKLET_STALL_TIMEOUT_MS = 700;
+
+const registeredWorkletContexts = new WeakSet<AudioContext>();
 
 const WORKLET_SOURCE = `
 class StickFlowOnsetMeter extends AudioWorkletProcessor {
@@ -22,16 +25,18 @@ class StickFlowOnsetMeter extends AudioWorkletProcessor {
   process(inputs) {
     const input = inputs[0];
     if (!input || input.length === 0) return true;
-    const channel = input[0];
-    if (!channel || channel.length === 0) return true;
     let peak = 0;
-    for (let i = 0; i < channel.length; i++) {
-      const a = Math.abs(channel[i]);
-      if (a > peak) peak = a;
+    for (let ch = 0; ch < input.length; ch++) {
+      const channel = input[ch];
+      if (!channel) continue;
+      for (let i = 0; i < channel.length; i++) {
+        const a = Math.abs(channel[i]);
+        if (a > peak) peak = a;
+      }
     }
     if (peak > this._accPeak) this._accPeak = peak;
     this._frames += 1;
-    if (peak >= 0.015 || this._frames >= 4) {
+    if (peak >= 0.005 || this._frames >= 2) {
       this.port.postMessage({ peak: this._accPeak, time: currentTime });
       this._accPeak = 0;
       this._frames = 0;
@@ -42,14 +47,32 @@ class StickFlowOnsetMeter extends AudioWorkletProcessor {
 registerProcessor("${WORKLET_PROCESSOR_NAME}", StickFlowOnsetMeter);
 `;
 
+function configureBrowserAudioSession(): void {
+  if (typeof navigator === "undefined") return;
+  const nav = navigator as Navigator & { audioSession?: { type: string } };
+  if (!nav.audioSession) return;
+  try {
+    nav.audioSession.type = "play-and-record";
+  } catch {
+    // Ignore unsupported audioSession.type values
+  }
+}
+
+async function ensureContextRunning(ctx: AudioContext): Promise<void> {
+  if (ctx.state !== "running") {
+    await ctx.resume().catch(() => undefined);
+  }
+}
+
 async function requestMicStream(): Promise<MediaStream> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("Microphone capture is not supported in this browser.");
   }
+  configureBrowserAudioSession();
   try {
     return await navigator.mediaDevices.getUserMedia({
       audio: {
-        echoCancellation: true,
+        echoCancellation: false,
         noiseSuppression: false,
         autoGainControl: false,
       },
@@ -63,14 +86,17 @@ async function requestMicStream(): Promise<MediaStream> {
 }
 
 export class MicOnsetDetector {
+  private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private highpass: BiquadFilterNode | null = null;
   private analyser: AnalyserNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private silentSink: GainNode | null = null;
-  private workletUrl: string | null = null;
   private pollTimerId: number | null = null;
+  private workletWatchdogId: number | null = null;
+  private stateChangeHandler: (() => void) | null = null;
+  private visibilityHandler: (() => void) | null = null;
   private active = false;
   private state: OnsetDetectorState = createOnsetDetectorState();
   private config: MicOnsetConfig = {
@@ -99,24 +125,35 @@ export class MicOnsetDetector {
   ): Promise<void> {
     this.stop();
 
-    if (ctx.state === "suspended") {
-      await ctx.resume().catch(() => undefined);
-    }
-
+    await ensureContextRunning(ctx);
     const stream = await requestMicStream();
+    await ensureContextRunning(ctx);
 
-    if (ctx.state === "suspended") {
-      await ctx.resume().catch(() => undefined);
-    }
-
+    this.ctx = ctx;
     this.stream = stream;
     this.state = createOnsetDetectorState();
     this.active = true;
 
+    const handleResume = () => {
+      if (this.active && ctx.state !== "running") {
+        void ctx.resume().catch(() => undefined);
+      }
+    };
+    this.stateChangeHandler = handleResume;
+    ctx.addEventListener("statechange", handleResume);
+
+    if (typeof document !== "undefined") {
+      const handleVisibility = () => {
+        if (document.visibilityState === "visible") handleResume();
+      };
+      this.visibilityHandler = handleVisibility;
+      document.addEventListener("visibilitychange", handleVisibility);
+    }
+
     const source = ctx.createMediaStreamSource(stream);
     const highpass = ctx.createBiquadFilter();
     highpass.type = "highpass";
-    highpass.frequency.value = 180;
+    highpass.frequency.value = 100;
     highpass.Q.value = 0.7;
 
     const silentSink = ctx.createGain();
@@ -134,6 +171,18 @@ export class MicOnsetDetector {
     }
   }
 
+  private async ensureWorkletModuleLoaded(ctx: AudioContext): Promise<void> {
+    if (registeredWorkletContexts.has(ctx)) return;
+    const blob = new Blob([WORKLET_SOURCE], { type: "application/javascript" });
+    const url = URL.createObjectURL(blob);
+    try {
+      await ctx.audioWorklet.addModule(url);
+      registeredWorkletContexts.add(ctx);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   private async tryAttachWorklet(
     ctx: AudioContext,
     inputNode: AudioNode,
@@ -147,16 +196,20 @@ export class MicOnsetDetector {
       return false;
     }
     try {
-      const blob = new Blob([WORKLET_SOURCE], { type: "application/javascript" });
-      const url = URL.createObjectURL(blob);
-      this.workletUrl = url;
-      await ctx.audioWorklet.addModule(url);
+      await this.ensureWorkletModuleLoaded(ctx);
       if (!this.active) return true;
 
       const node = new AudioWorkletNode(ctx, WORKLET_PROCESSOR_NAME);
       let lastLevelPostMs = 0;
+      let receivedAnyMessage = false;
+
       node.port.onmessage = (event: MessageEvent<{ peak: number; time: number }>) => {
         if (!this.active) return;
+        receivedAnyMessage = true;
+        if (this.workletWatchdogId !== null) {
+          window.clearTimeout(this.workletWatchdogId);
+          this.workletWatchdogId = null;
+        }
         const { peak, time } = event.data;
         const nowMs = time * 1000;
         const result = analyzePeakForOnset(peak, nowMs, this.state, this.config);
@@ -175,12 +228,20 @@ export class MicOnsetDetector {
       inputNode.connect(node);
       node.connect(silentSink);
       this.workletNode = node;
+
+      this.workletWatchdogId = window.setTimeout(() => {
+        this.workletWatchdogId = null;
+        if (!this.active || receivedAnyMessage || this.analyser) return;
+        if (this.workletNode) {
+          this.workletNode.port.onmessage = null;
+          this.workletNode.disconnect();
+          this.workletNode = null;
+        }
+        this.attachAnalyserFallback(ctx, inputNode, silentSink, callbacks);
+      }, WORKLET_STALL_TIMEOUT_MS);
+
       return true;
     } catch {
-      if (this.workletUrl) {
-        URL.revokeObjectURL(this.workletUrl);
-        this.workletUrl = null;
-      }
       return false;
     }
   }
@@ -202,12 +263,12 @@ export class MicOnsetDetector {
     this.analyser = analyser;
 
     const fullBuffer = new Float32Array(analyser.fftSize);
-    const windowSize = 512;
+    const windowSize = 1024;
     let lastLevelPostMs = 0;
 
     this.pollTimerId = window.setInterval(() => {
       if (!this.active || !this.analyser) return;
-      if (ctx.state === "suspended") {
+      if (ctx.state !== "running") {
         void ctx.resume().catch(() => undefined);
         return;
       }
@@ -229,24 +290,33 @@ export class MicOnsetDetector {
 
   stop(): void {
     this.active = false;
+    if (this.workletWatchdogId !== null) {
+      window.clearTimeout(this.workletWatchdogId);
+      this.workletWatchdogId = null;
+    }
     if (this.pollTimerId !== null) {
       window.clearInterval(this.pollTimerId);
       this.pollTimerId = null;
     }
+    if (this.ctx && this.stateChangeHandler) {
+      this.ctx.removeEventListener("statechange", this.stateChangeHandler);
+    }
+    this.stateChangeHandler = null;
+    if (typeof document !== "undefined" && this.visibilityHandler) {
+      document.removeEventListener("visibilitychange", this.visibilityHandler);
+    }
+    this.visibilityHandler = null;
     if (this.workletNode) {
       this.workletNode.port.onmessage = null;
       this.workletNode.disconnect();
       this.workletNode = null;
-    }
-    if (this.workletUrl) {
-      URL.revokeObjectURL(this.workletUrl);
-      this.workletUrl = null;
     }
     this.source?.disconnect();
     this.highpass?.disconnect();
     this.analyser?.disconnect();
     this.silentSink?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
+    this.ctx = null;
     this.source = null;
     this.highpass = null;
     this.analyser = null;

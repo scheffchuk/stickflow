@@ -1109,24 +1109,24 @@ export function NotationPreview({
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
-    const render = async () => {
-      try {
-        await renderVexNotationPreview(
-          host,
-          previewScore,
-          engravedBars,
-          inkColorOverride,
-          theme,
-          () => cancelled,
-        );
-        if (!cancelled) setRenderedKey(previewKey);
-      } catch {
-        return;
-      }
-    };
-    void render();
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      void renderVexNotationPreview(
+        host,
+        previewScore,
+        engravedBars,
+        inkColorOverride,
+        theme,
+        () => cancelled,
+      )
+        .then(() => {
+          if (!cancelled) setRenderedKey(previewKey);
+        })
+        .catch(() => undefined);
+    });
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(rafId);
     };
   }, [engravedBars, inkColorOverride, previewKey, previewScore, theme]);
 

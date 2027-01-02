@@ -3,7 +3,14 @@
   "short_name": "StickFlow",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0d0f14",
-  "theme_color": "#f5b700",
+  "background_color": "#171717",
+  "theme_color": "#009966",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
   "description": "Learn full drum kit grooves, all 40 PAS rudiments, sight-reading, polyrhythms, and internal time with real scrolling notation."
 }

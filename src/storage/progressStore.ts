@@ -46,6 +46,7 @@ export interface UserPreferences {
   customMidiMap: MidiMap;
   midiHandMap: MidiHandMap;
   micThreshold: number;
+  micThresholdVersion?: number;
   micRefractoryMs: number;
   showBeginnerOverlay: boolean;
   showStickingLabels: boolean;
@@ -115,6 +116,7 @@ function createInitialState(): LocalStoreState {
       customMidiMap: {},
       midiHandMap: { ...DEFAULT_MIDI_HAND_MAP },
       micThreshold: DEFAULT_MIC_THRESHOLD,
+      micThresholdVersion: 2,
       micRefractoryMs: DEFAULT_MIC_REFRACTORY_MS,
       showBeginnerOverlay: false,
       showStickingLabels: true,
@@ -187,6 +189,12 @@ export function hydrateLocalStore(): LocalStoreState {
         preferences: {
           ...base.preferences,
           ...parsed.preferences,
+          ...(parsed.preferences?.micThresholdVersion === 2
+            ? {}
+            : {
+                micThreshold: DEFAULT_MIC_THRESHOLD,
+                micThresholdVersion: 2,
+              }),
         },
         customScores: Array.isArray(parsed.customScores) ? parsed.customScores : [],
         dailyLeaderboardLocal: Array.isArray(parsed.dailyLeaderboardLocal)
@@ -446,6 +454,25 @@ export function recordRoutineStepCompletion(options: {
   });
 
   return { routineCompleted: justCompletedRoutine };
+}
+
+export function resetRoutineProgress(routineId: string): void {
+  const curr = hydrateLocalStore();
+  const existing = curr.progress.routineProgress?.[routineId];
+  if (!existing || existing.completedStepIds.length === 0) return;
+  persist({
+    ...curr,
+    progress: {
+      ...curr.progress,
+      routineProgress: {
+        ...curr.progress.routineProgress,
+        [routineId]: {
+          ...existing,
+          completedStepIds: [],
+        },
+      },
+    },
+  });
 }
 
 export function setTodaySessionPreset(

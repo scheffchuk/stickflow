@@ -120,7 +120,7 @@ function UnitGuideDialog({
                   className={cn(typeClass("caption"), "text-muted-foreground")}
                   style={{ fontVariationSettings: fontWeights.semibold }}
                 >
-                  Source lessons
+                  Reference videos
                 </span>
                 <CardGroup orientation="inline" border="outlined">
                   {unit.sourceVideos.map((vid) => (
@@ -149,7 +149,7 @@ function UnitGuideDialog({
   );
 }
 
-function ChannelPrinciplesDialog({
+function PracticePrinciplesDialog({
   open,
   onOpenChange,
 }: {
@@ -457,15 +457,18 @@ function CurriculumPage() {
     <PageContainer>
       <PageHeader
         title="Curriculum"
+        titleExtra={
+          <Button
+            variant="ghost"
+            size="compact"
+            leadingIcon={BookOpen}
+            onClick={() => setPrinciplesOpen(true)}
+          >
+            Practice system
+          </Button>
+        }
         actions={
           <>
-            <Button
-              variant="secondary"
-              leadingIcon={BookOpen}
-              onClick={() => setPrinciplesOpen(true)}
-            >
-              Practice system
-            </Button>
             <Tooltip
               content="Pass a scored passage at 85% accuracy to unlock later units."
               side="bottom"
@@ -505,7 +508,7 @@ function CurriculumPage() {
             {masteredCount} of {totalLessons} lessons mastered
           </span>
           <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
-            Dimitri Fantini Method · Synthesized from 96 lessons on @DimitriFantini · {pct}%
+            {CURRICULUM_UNITS.length} units · {pct}%
           </span>
         </div>
         <ProgressBar value={pct} max={100} label="Curriculum mastery progress" />
@@ -556,7 +559,7 @@ function CurriculumPage() {
         }}
       />
 
-      <ChannelPrinciplesDialog open={principlesOpen} onOpenChange={setPrinciplesOpen} />
+      <PracticePrinciplesDialog open={principlesOpen} onOpenChange={setPrinciplesOpen} />
       <UnitGuideDialog unit={guideUnit} onClose={() => setGuideUnit(null)} />
     </PageContainer>
   );

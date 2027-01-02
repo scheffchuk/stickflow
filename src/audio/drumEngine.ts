@@ -254,7 +254,7 @@ export class DrumAudioEngine {
       this.masterGain.connect(this.ctx.destination);
       this.bank = createSampleBank(this.ctx);
     }
-    if (this.ctx.state === "suspended") {
+    if (this.ctx.state !== "running") {
       void this.ctx.resume();
     }
     return this.ctx;

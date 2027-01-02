@@ -69,6 +69,7 @@ import {
   type TimingPreset,
 } from "@/domain/grader";
 import { getYouTubeUrl, type LessonCoaching } from "@/domain/curriculum";
+import { formatTimerClock, resolveSessionTransitionKind } from "@/domain/dailySession";
 import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatsPerMeasure,
@@ -254,13 +255,6 @@ const SUBDIVISION_OPTIONS: readonly { value: MetronomeSubdivision; label: string
   { value: 3, label: "1/3" },
   { value: 4, label: "1/16" },
 ];
-
-function formatTimerClock(seconds: number): string {
-  const clamped = Math.max(0, Math.ceil(seconds));
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
 
 function RoutineCueStrip({
   block,
@@ -2120,6 +2114,7 @@ function useStageSessionFlow(opts: {
     (elapsedSec: number, creditedTakeXp?: number) => {
       if (!dailySession) return { sessionJustCompleted: false, xpGained: 0 };
       if (stepRecordedRef.current) {
+        setSessionOutcome((prev) => (prev.bonusXp === 0 ? prev : { ...prev, bonusXp: 0 }));
         return { sessionJustCompleted: sessionOutcome.completed, xpGained: 0 };
       }
       stepRecordedRef.current = true;
@@ -2136,13 +2131,11 @@ function useStageSessionFlow(opts: {
       const acc = peekLoopAccuracy();
       const graded = dailySession.warmUp ? false : stopPlayback(true);
       if (dailySession.warmUp) stopPlayback(false);
-      const res = recordDailySessionOnce(timedDurationSec);
+      recordDailySessionOnce(timedDurationSec);
       if (!graded) {
         setTimedCompletion({
-          xpGained: res.xpGained,
           elapsedSec: timedDurationSec,
           accuracy: acc,
-          sessionJustCompleted: res.sessionJustCompleted,
         });
       }
       return;
@@ -2175,16 +2168,14 @@ function useStageSessionFlow(opts: {
       const acc = peekLoopAccuracy();
       stopPlayback(false);
       const playedSec = Math.max(30, elapsedSec);
-      const res = recordDailySessionOnce(playedSec);
+      recordDailySessionOnce(playedSec);
       if (advanceImmediately) {
         dailySession.onAdvanceNext();
         return;
       }
       setTimedCompletion({
-        xpGained: res.xpGained,
         elapsedSec: playedSec,
         accuracy: acc,
-        sessionJustCompleted: res.sessionJustCompleted,
       });
     },
     [dailySession, elapsedSec, peekLoopAccuracy, recordDailySessionOnce, stopPlayback],
@@ -2201,6 +2192,9 @@ function useStageSessionFlow(opts: {
 
   const handleRestart = useCallback(() => {
     setTimedCompletion(null);
+    if (stepRecordedRef.current) {
+      setSessionOutcome((prev) => (prev.bonusXp === 0 ? prev : { ...prev, bonusXp: 0 }));
+    }
     if (timedDurationSec > 0) routineTimer.resetTimer();
     startPlayback();
   }, [routineTimer, startPlayback, timedDurationSec]);
@@ -2209,13 +2203,14 @@ function useStageSessionFlow(opts: {
   const handleEnterTransition = useMemo(() => {
     if (!hasTransition || !dailySession) return undefined;
     return () => {
-      if (dailySession.nextStepLabel) {
-        dailySession.onAdvanceNext();
-      } else if (sessionOutcome.completed && !dailySession.dailyChallengeDone) {
-        dailySession.onStartDailyChallenge();
-      } else {
-        dailySession.onFinishSession();
-      }
+      const kind = resolveSessionTransitionKind({
+        hasNextStep: Boolean(dailySession.nextStepLabel),
+        sessionCompleted: sessionOutcome.completed,
+        dailyChallengeDone: dailySession.dailyChallengeDone,
+      });
+      if (kind === "next-step") dailySession.onAdvanceNext();
+      else if (kind === "daily-challenge") dailySession.onStartDailyChallenge();
+      else dailySession.onFinishSession();
     };
   }, [dailySession, hasTransition, sessionOutcome.completed]);
 

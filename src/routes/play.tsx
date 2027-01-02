@@ -18,6 +18,7 @@ import {
 } from "@/domain/curriculum";
 import {
   buildDailySession,
+  extractSessionPinnedTargets,
   getCompletedStepIdSet,
   resolveDailySessionPreset,
   type DailySessionPreset,
@@ -905,10 +906,7 @@ function SessionPlayView({
   const hasNext = stepIndex < plan.steps.length - 1;
   const nextStep = hasNext ? plan.steps[stepIndex + 1] : undefined;
   const dailyChallengeDone = store.progress.completedDailyDates.includes(today);
-  const savedSteps =
-    store.progress.dailySession?.dateKey === today
-      ? store.progress.dailySession.completedSteps
-      : undefined;
+  const pinnedTargets = extractSessionPinnedTargets(plan);
 
   const goToStep = (nextIdx: number) => {
     void navigate({
@@ -925,7 +923,6 @@ function SessionPlayView({
   const stepsOverview = plan.steps.map((item, idx) => ({
     id: item.id,
     roleLabel: item.roleLabel,
-    title: savedSteps?.[item.id]?.title ?? item.title,
     done: completedIds.has(item.id),
     current: idx === stepIndex,
   }));
@@ -943,7 +940,6 @@ function SessionPlayView({
       dailySession={{
         stepId: step.id,
         stepIndex,
-        totalSteps: plan.steps.length,
         roleLabel: step.roleLabel,
         warmUp: Boolean(step.warmUp),
         stepsOverview,
@@ -972,8 +968,8 @@ function SessionPlayView({
             stepId: step.id,
             stepTitle: step.title,
             stepSubtitle: step.subtitle,
-            stepMinutes: step.minutes,
             requiredStepIds: plan.steps.map((s) => s.id),
+            pinnedTargets,
             durationMinutes: Math.max(0.5, elapsedSec / 60),
             bonusXp: isTimedOnlyStep ? 25 : 0,
             creditedTakeXp,
@@ -991,11 +987,6 @@ function SessionPlayView({
           </Button>
         ) : null
       }
-      onTakeComplete={(res) => {
-        if (step.polyrhythmDrill && res.accuracy >= 85) {
-          recordSpecialDrillCompletion("polyrhythm");
-        }
-      }}
     />
   );
 }

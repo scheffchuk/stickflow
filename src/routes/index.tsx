@@ -109,7 +109,7 @@ function SessionRoadmap({
 }: {
   plan: DailySessionPlan;
   completedIds: Set<string>;
-  savedSteps?: Record<string, { title: string; subtitle: string; minutes: number }>;
+  savedSteps?: Record<string, { title: string; subtitle: string }>;
   nextStepIdx: number;
   dailyChallengeDone: boolean;
 }) {

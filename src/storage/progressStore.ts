@@ -4,7 +4,11 @@ import {
   getMidiInputManager,
   type MidiHandMap,
 } from "@/audio/midiInput";
-import type { DailySessionPreset, DailySessionRecord } from "@/domain/dailySession";
+import type {
+  DailySessionPinnedTargets,
+  DailySessionPreset,
+  DailySessionRecord,
+} from "@/domain/dailySession";
 import {
   calculateTakeXp,
   recordPracticeMinutes,
@@ -454,6 +458,7 @@ export function setTodaySessionPreset(
   const completedStepIds = sameDay ? [...existing.completedStepIds] : [];
   const completedStepSet = new Set(completedStepIds);
   const completedSteps = sameDay ? { ...existing.completedSteps } : {};
+  const pinnedTargets = sameDay ? { ...existing.pinnedTargets } : undefined;
   const allDone =
     requiredStepIds.length > 0 &&
     requiredStepIds.every((id) => completedStepSet.has(id));
@@ -463,6 +468,7 @@ export function setTodaySessionPreset(
     presetMinutes,
     completedStepIds,
     completedSteps,
+    pinnedTargets,
     sessionXpEarned: sameDay ? existing.sessionXpEarned : 0,
     completedAtDate: allDone ? dateKey : null,
   };
@@ -487,8 +493,8 @@ export function recordDailySessionStepCompletion(options: {
   stepId: string;
   stepTitle: string;
   stepSubtitle: string;
-  stepMinutes: number;
   requiredStepIds: readonly string[];
+  pinnedTargets?: DailySessionPinnedTargets;
   durationMinutes: number;
   bonusXp: number;
   creditedTakeXp?: number;
@@ -514,9 +520,12 @@ export function recordDailySessionStepCompletion(options: {
           [options.stepId]: {
             title: options.stepTitle,
             subtitle: options.stepSubtitle,
-            minutes: options.stepMinutes,
           },
         }),
+  };
+  const nextPinnedTargets: DailySessionPinnedTargets = {
+    ...(sameDay ? existing.pinnedTargets : {}),
+    ...options.pinnedTargets,
   };
 
   const allDone =
@@ -542,6 +551,7 @@ export function recordDailySessionStepCompletion(options: {
     presetMinutes: options.presetMinutes,
     completedStepIds: nextStepIds,
     completedSteps: nextStepsMap,
+    pinnedTargets: nextPinnedTargets,
     sessionXpEarned:
       (sameDay ? existing.sessionXpEarned : 0) + xpGained + (options.creditedTakeXp ?? 0),
     completedAtDate: allDone ? dateKey : null,

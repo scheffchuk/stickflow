@@ -7,6 +7,7 @@ import {
 import {
   buildDailySession,
   defaultSessionPresetForGoal,
+  extractSessionPinnedTargets,
   getCompletedStepIdSet,
   isDailySessionComplete,
   resolveDailySessionPreset,
@@ -17,9 +18,9 @@ import {
   type StreakState,
   type UserProgressSnapshot,
 } from "@/domain/gamification";
-import { gradePerformance } from "@/domain/grader";
+import { gradePerformance, type HitEvent } from "@/domain/grader";
 import { PAS_40_RUDIMENTS } from "@/domain/rudiments";
-import { beatsPerMeasure } from "@/domain/score";
+import { beatToSeconds, beatsPerMeasure } from "@/domain/score";
 import {
   hydrateLocalStore,
   recordDailySessionStepCompletion,
@@ -205,8 +206,8 @@ describe("Daily Practice Session Engine", () => {
       stepId: warmUp.id,
       stepTitle: warmUp.title,
       stepSubtitle: warmUp.subtitle,
-      stepMinutes: warmUp.minutes,
       requiredStepIds: plan10.steps.map((s) => s.id),
+      pinnedTargets: extractSessionPinnedTargets(plan10),
       durationMinutes: 2,
       bonusXp: 25,
       addMinutesToStreak: true,
@@ -228,8 +229,8 @@ describe("Daily Practice Session Engine", () => {
       stepId: core.id,
       stepTitle: core.title,
       stepSubtitle: core.subtitle,
-      stepMinutes: core.minutes,
       requiredStepIds: plan10.steps.map((s) => s.id),
+      pinnedTargets: extractSessionPinnedTargets(plan10),
       durationMinutes: 1,
       bonusXp: 0,
       creditedTakeXp: 12,
@@ -250,5 +251,161 @@ describe("Daily Practice Session Engine", () => {
     expect(updated.progress.dailySession?.completedAtDate).toBe(today);
     expect(updated.progress.lessonProgress[core.lessonMeta!.lessonId]?.mastered).toBe(false);
     expect(updated.progress.streak.currentStreak).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps today's core and technique score IDs pinned after mastering the core lesson and logging a technique attempt, then advances tomorrow", () => {
+    const today = "2027-04-12";
+    const tomorrow = "2027-04-13";
+    const initial = hydrateLocalStore();
+    const unlocks0 = evaluateUnlocks(
+      initial.progress.lessonProgress,
+      initial.progress.placementLevel,
+    );
+    const planBefore = buildDailySession(initial.progress, unlocks0, today, 10);
+    const coreBefore = planBefore.steps[1]!;
+    const techBefore = planBefore.steps[2]!;
+    const pinned = extractSessionPinnedTargets(planBefore);
+
+    const perfectCoreHits: HitEvent[] = coreBefore.score.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, coreBefore.score.bpm),
+      piece: n.piece,
+      hand: n.hand,
+      velocity: 100,
+      inputLane: "keys",
+    }));
+    const coreRes = gradePerformance(coreBefore.score, perfectCoreHits, {
+      bpm: coreBefore.lessonMeta!.targetBpm,
+      preset: "normal",
+      inputLane: "keys",
+      enforceSticking: coreBefore.score.enforceSticking,
+    });
+    const coreTake = recordScoredTake({
+      result: coreRes,
+      durationMinutes: 1,
+      lessonId: coreBefore.lessonMeta!.lessonId,
+      lessonTargetBpm: coreBefore.lessonMeta!.targetBpm,
+      lessonMinAccuracy: coreBefore.lessonMeta!.minAccuracy,
+    });
+    expect(coreTake.newlyMastered).toBe(true);
+
+    recordDailySessionStepCompletion({
+      dateKey: today,
+      presetMinutes: 10,
+      stepId: coreBefore.id,
+      stepTitle: coreBefore.title,
+      stepSubtitle: coreBefore.subtitle,
+      requiredStepIds: planBefore.steps.map((s) => s.id),
+      pinnedTargets: pinned,
+      durationMinutes: 1,
+      bonusXp: 0,
+      creditedTakeXp: coreTake.xpGained,
+      addMinutesToStreak: false,
+    });
+
+    const afterMastery = hydrateLocalStore();
+    const unlocksAfterMastery = evaluateUnlocks(
+      afterMastery.progress.lessonProgress,
+      afterMastery.progress.placementLevel,
+    );
+    const planSameDay = buildDailySession(afterMastery.progress, unlocksAfterMastery, today, 10);
+    expect(planSameDay.steps[1]!.score.id).toBe(coreBefore.score.id);
+
+    const techRes = gradePerformance(techBefore.score, [], {
+      preset: "normal",
+      inputLane: "keys",
+    });
+    recordScoredTake({
+      result: techRes,
+      durationMinutes: 1,
+      rudimentId: techBefore.rudimentId,
+    });
+    recordDailySessionStepCompletion({
+      dateKey: today,
+      presetMinutes: 10,
+      stepId: techBefore.id,
+      stepTitle: techBefore.title,
+      stepSubtitle: techBefore.subtitle,
+      requiredStepIds: planBefore.steps.map((s) => s.id),
+      pinnedTargets: pinned,
+      durationMinutes: 1,
+      bonusXp: 0,
+      creditedTakeXp: 12,
+      addMinutesToStreak: false,
+    });
+
+    const afterTech = hydrateLocalStore();
+    const planStillSameDay = buildDailySession(
+      afterTech.progress,
+      unlocksAfterMastery,
+      today,
+      10,
+    );
+    expect(planStillSameDay.steps[2]!.score.id).toBe(techBefore.score.id);
+
+    const planTomorrow = buildDailySession(
+      afterTech.progress,
+      unlocksAfterMastery,
+      tomorrow,
+      10,
+    );
+    expect(planTomorrow.steps[1]!.score.id).not.toBe(coreBefore.score.id);
+  });
+
+  it("does not double-count minutes or polyrhythm trainer clears on mastery-maintenance polyrhythm core steps", () => {
+    const allLessons: Record<string, LessonProgressRecord> = {};
+    for (const lesson of ALL_CURRICULUM_LESSONS) {
+      allLessons[lesson.id] = {
+        bestAccuracy: 96,
+        bestBpm: lesson.targetBpm,
+        mastered: true,
+        attempts: 2,
+      };
+    }
+    const baseSnap = makeSnapshot({ lessonProgress: allLessons });
+    const unlocks = evaluateUnlocks(allLessons, 3);
+    const polyDate = "2027-02-05";
+    const plan = buildDailySession(baseSnap, unlocks, polyDate, 10);
+    const polyCore = plan.steps[1]!;
+    expect(polyCore.title).toContain("Polyrhythm");
+
+    const before = hydrateLocalStore();
+    const beforeCleared = before.progress.polyrhythmStagesCleared;
+    const beforeMinutes = before.progress.streak.todayMinutes;
+    const beforeToday = before.progress.streak.todayDate;
+
+    const perfectHits: HitEvent[] = polyCore.score.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, polyCore.score.bpm),
+      piece: n.piece,
+      hand: n.hand,
+      velocity: 100,
+      inputLane: "keys",
+    }));
+    const res = gradePerformance(polyCore.score, perfectHits, {
+      preset: "normal",
+      inputLane: "keys",
+    });
+    const take = recordScoredTake({
+      result: res,
+      durationMinutes: 1.25,
+    });
+    recordDailySessionStepCompletion({
+      dateKey: polyDate,
+      presetMinutes: 10,
+      stepId: polyCore.id,
+      stepTitle: polyCore.title,
+      stepSubtitle: polyCore.subtitle,
+      requiredStepIds: plan.steps.map((s) => s.id),
+      pinnedTargets: extractSessionPinnedTargets(plan),
+      durationMinutes: 1.25,
+      bonusXp: 0,
+      creditedTakeXp: take.xpGained,
+      addMinutesToStreak: false,
+    });
+
+    const after = hydrateLocalStore();
+    const expectedMinutes =
+      beforeToday === after.progress.streak.todayDate ? beforeMinutes + 1.25 : 1.25;
+    expect(after.progress.polyrhythmStagesCleared).toBe(beforeCleared);
+    expect(after.progress.streak.todayMinutes).toBeCloseTo(expectedMinutes, 2);
   });
 });

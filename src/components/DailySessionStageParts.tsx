@@ -9,6 +9,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { formatTimerClock, resolveSessionTransitionKind } from "@/domain/dailySession";
 import type { PerformanceResult } from "@/domain/grader";
 import type { MetronomeSubdivision } from "@/domain/routines";
 import { fontWeights } from "@/lib/font-weight";
@@ -19,7 +20,6 @@ import { cn } from "@/lib/utils";
 interface DailySessionStepOverview {
   id: string;
   roleLabel: string;
-  title: string;
   done: boolean;
   current: boolean;
 }
@@ -27,7 +27,6 @@ interface DailySessionStepOverview {
 export interface DailySessionStageConfig {
   stepId: string;
   stepIndex: number;
-  totalSteps: number;
   roleLabel: string;
   warmUp: boolean;
   stepsOverview: readonly DailySessionStepOverview[];
@@ -52,10 +51,8 @@ export interface DailySessionStageConfig {
 }
 
 export interface TimedSessionCompletion {
-  xpGained: number;
   elapsedSec: number;
   accuracy: number | null;
-  sessionJustCompleted: boolean;
 }
 
 interface LessonMetaSummary {
@@ -68,13 +65,6 @@ interface TakeSummary {
   result: PerformanceResult;
   xpGained: number;
   newlyMastered: boolean;
-}
-
-function formatTimerClock(seconds: number): string {
-  const clamped = Math.max(0, Math.ceil(seconds));
-  const mins = Math.floor(clamped / 60);
-  const secs = clamped % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 function formatElapsedLabel(seconds: number): string {
@@ -208,14 +198,19 @@ function resolvePrimaryTransitionAction(
   session: DailySessionStageConfig,
   sessionCompleted: boolean,
 ) {
-  if (session.nextStepLabel) {
+  const kind = resolveSessionTransitionKind({
+    hasNextStep: Boolean(session.nextStepLabel),
+    sessionCompleted,
+    dailyChallengeDone: session.dailyChallengeDone,
+  });
+  if (kind === "next-step" && session.nextStepLabel) {
     return {
       label: `Next: ${session.nextStepLabel}`,
       icon: ArrowRight,
       onClick: session.onAdvanceNext,
     };
   }
-  if (sessionCompleted && !session.dailyChallengeDone) {
+  if (kind === "daily-challenge") {
     return {
       label: "Play Daily Challenge",
       icon: CalendarDays,
@@ -384,14 +379,13 @@ function TransitionStatsGrid({ result }: { result: PerformanceResult }) {
 
 function computeTransitionViewModel(
   session: DailySessionStageConfig,
-  timedCompletion: TimedSessionCompletion | null,
   take: TakeSummary | null,
   lessonMeta: LessonMetaSummary | undefined,
   sessionBonusXp: number,
   sessionCompleted: boolean,
 ) {
   const hasNextStep = Boolean(session.nextStepLabel);
-  const totalXp = (take?.xpGained ?? 0) + (timedCompletion?.xpGained ?? 0) + sessionBonusXp;
+  const totalXp = (take?.xpGained ?? 0) + sessionBonusXp;
   const passedMastery =
     !lessonMeta ||
     !take ||
@@ -436,7 +430,6 @@ export function SessionTransitionCard({
   const shape = useShape();
   const vm = computeTransitionViewModel(
     session,
-    timedCompletion,
     take,
     lessonMeta,
     sessionBonusXp,

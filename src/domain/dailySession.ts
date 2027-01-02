@@ -27,7 +27,12 @@ type DailySessionStepRole = "warmup" | "core" | "technique" | "reading";
 interface CompletedSessionStepSnapshot {
   title: string;
   subtitle: string;
-  minutes: number;
+}
+
+export interface DailySessionPinnedTargets {
+  coreLessonId?: string;
+  coreRudimentId?: string;
+  techniqueRudimentId?: string;
 }
 
 export interface DailySessionRecord {
@@ -35,13 +40,13 @@ export interface DailySessionRecord {
   presetMinutes: DailySessionPreset;
   completedStepIds: string[];
   completedSteps?: Record<string, CompletedSessionStepSnapshot>;
+  pinnedTargets?: DailySessionPinnedTargets;
   sessionXpEarned: number;
   completedAtDate: string | null;
 }
 
 interface DailySessionStep {
   id: DailySessionStepRole;
-  role: DailySessionStepRole;
   roleLabel: string;
   title: string;
   subtitle: string;
@@ -61,7 +66,6 @@ interface DailySessionStep {
   };
   coaching?: LessonCoaching;
   rudimentId?: string;
-  polyrhythmDrill?: boolean;
 }
 
 export interface DailySessionPlan {
@@ -75,11 +79,10 @@ export interface DailySessionPlan {
 export const DAILY_SESSION_PRESETS: readonly {
   minutes: DailySessionPreset;
   label: string;
-  shortLabel: string;
 }[] = [
-  { minutes: 5, label: "5 min", shortLabel: "Quick" },
-  { minutes: 10, label: "10 min", shortLabel: "Standard" },
-  { minutes: 15, label: "15 min", shortLabel: "Deep" },
+  { minutes: 5, label: "5 min" },
+  { minutes: 10, label: "10 min" },
+  { minutes: 15, label: "15 min" },
 ];
 
 export function defaultSessionPresetForGoal(
@@ -251,7 +254,6 @@ function buildWarmUpStep(
   const picked = pool[hashDateSeed(dateKey, 11) % pool.length]!;
   return {
     id: "warmup",
-    role: "warmup",
     roleLabel: "Warm-Up",
     title: picked.title,
     subtitle: picked.subtitle,
@@ -306,13 +308,16 @@ function buildCoreFocusStep(
   unlocks: UnlockState,
   dateKey: string,
   minutes: number,
+  pinnedTargets?: DailySessionPinnedTargets,
 ): DailySessionStep {
+  const pinnedLesson = pinnedTargets?.coreLessonId
+    ? ALL_CURRICULUM_LESSONS.find((l) => l.id === pinnedTargets.coreLessonId)
+    : undefined;
   const allMastered = unlocks.masteredLessonIds.size >= ALL_CURRICULUM_LESSONS.length;
-  if (!allMastered) {
-    const lesson = unlocks.nextRecommendedLesson;
+  if (pinnedLesson || !allMastered) {
+    const lesson = pinnedLesson ?? unlocks.nextRecommendedLesson;
     return {
       id: "core",
-      role: "core",
       roleLabel: "Core Focus",
       title: lesson.title,
       subtitle: `Unit ${lesson.unitNumber}.${lesson.lessonNumber} · Target ${lesson.targetBpm} BPM (${lesson.minAccuracy}%)`,
@@ -333,11 +338,10 @@ function buildCoreFocusStep(
   }
 
   const slot = hashDateSeed(dateKey, 23) % 3;
-  if (slot === 0) {
+  if (slot === 0 && !pinnedTargets?.coreRudimentId) {
     const score = buildSixteenthGridScore({ lead: "R", variant: "kick-hat", bpm: 74 });
     return {
       id: "core",
-      role: "core",
       roleLabel: "Core Focus",
       title: score.title,
       subtitle: "Mastery maintenance · Foot-to-hand 16th-note independence",
@@ -355,7 +359,7 @@ function buildCoreFocusStep(
     };
   }
 
-  if (slot === 1) {
+  if (slot === 1 && !pinnedTargets?.coreRudimentId) {
     const score = buildPolyrhythmScore({
       ratio: hashDateSeed(dateKey, 29) % 2 === 0 ? "3:2" : "4:3",
       stage: 5,
@@ -365,7 +369,6 @@ function buildCoreFocusStep(
     });
     return {
       id: "core",
-      role: "core",
       roleLabel: "Core Focus",
       title: score.title,
       subtitle: "Mastery maintenance · Four-limb polyrhythm pocket",
@@ -378,14 +381,15 @@ function buildCoreFocusStep(
       ],
       steadyTempoRule: "Drop 5 BPM if either layer loses its even feel.",
       recommendedSubdivision: 1,
-      polyrhythmDrill: true,
     };
   }
 
-  const rud = pickRudimentCandidate(snapshot, unlocks, dateKey, 31);
+  const pinnedCoreRud = pinnedTargets?.coreRudimentId
+    ? PAS_40_RUDIMENTS.find((r) => r.id === pinnedTargets.coreRudimentId)
+    : undefined;
+  const rud = pinnedCoreRud ?? pickRudimentCandidate(snapshot, unlocks, dateKey, 31);
   return {
     id: "core",
-    role: "core",
     roleLabel: "Core Focus",
     title: `#${rud.number} ${rud.name}`,
     subtitle: `Mastery maintenance · ${rud.stickingSummary.replaceAll(" | ", "  ")}`,
@@ -408,9 +412,15 @@ function buildTechniqueStep(
   dateKey: string,
   minutes: number,
   excludeRudimentId?: string,
+  pinnedTargets?: DailySessionPinnedTargets,
 ): DailySessionStep {
+  const pinnedTechRud = pinnedTargets?.techniqueRudimentId
+    ? PAS_40_RUDIMENTS.find((r) => r.id === pinnedTargets.techniqueRudimentId)
+    : undefined;
   const useSkillBlock =
-    unlocks.maxCompletedUnit >= 2 && hashDateSeed(dateKey, 41) % 3 === 0;
+    !pinnedTechRud &&
+    unlocks.maxCompletedUnit >= 2 &&
+    hashDateSeed(dateKey, 41) % 3 === 0;
 
   if (useSkillBlock) {
     const useFlipped = unlocks.maxCompletedUnit >= 4 && hashDateSeed(dateKey, 43) % 2 === 1;
@@ -419,7 +429,6 @@ function buildTechniqueStep(
       : buildSixteenthGridScore({ lead: "R", variant: "hands", bpm: 68 });
     return {
       id: "technique",
-      role: "technique",
       roleLabel: "Technique",
       title: score.title,
       subtitle: score.subtitle ?? "Steady quarters while shifting 16th partials",
@@ -437,10 +446,10 @@ function buildTechniqueStep(
     };
   }
 
-  const rud = pickRudimentCandidate(snapshot, unlocks, dateKey, 37, excludeRudimentId);
+  const rud =
+    pinnedTechRud ?? pickRudimentCandidate(snapshot, unlocks, dateKey, 37, excludeRudimentId);
   return {
     id: "technique",
-    role: "technique",
     roleLabel: "Technique",
     title: `#${rud.number} ${rud.name}`,
     subtitle: `${rud.stickingSummary.replaceAll(" | ", "  ")} · Target ${rud.targetBpm} BPM`,
@@ -477,7 +486,6 @@ function buildReadingStep(
 
   return {
     id: "reading",
-    role: "reading",
     roleLabel: "Reading",
     title: `Sight-Reading · Level ${level}`,
     subtitle: `${mode === "kit" ? "Drum kit" : "Snare"} · 8 bars · ${bpm} BPM`,
@@ -513,21 +521,39 @@ function buildNextUnlockSummary(unlocks: UnlockState): string {
   return `Unit ${unit.unitNumber} · ${masteredInUnit}/${unit.lessons.length} lessons mastered`;
 }
 
+export function extractSessionPinnedTargets(
+  plan: DailySessionPlan,
+): DailySessionPinnedTargets {
+  const core = plan.steps.find((s) => s.id === "core");
+  const technique = plan.steps.find((s) => s.id === "technique");
+  return {
+    ...(core?.lessonMeta?.lessonId ? { coreLessonId: core.lessonMeta.lessonId } : {}),
+    ...(core?.rudimentId ? { coreRudimentId: core.rudimentId } : {}),
+    ...(technique?.rudimentId ? { techniqueRudimentId: technique.rudimentId } : {}),
+  };
+}
+
 export function buildDailySession(
   snapshot: UserProgressSnapshot,
   unlocks: UnlockState,
   dateKey: string,
   presetMinutes: DailySessionPreset,
 ): DailySessionPlan {
+  const pinnedTargets =
+    snapshot.dailySession?.dateKey === dateKey
+      ? snapshot.dailySession.pinnedTargets
+      : undefined;
   const warmUpMinutes = presetMinutes === 15 ? 3 : 2;
   const coreMinutes = presetMinutes === 5 ? 3 : 4;
   const warmUp = buildWarmUpStep(unlocks, dateKey, warmUpMinutes);
-  const core = buildCoreFocusStep(snapshot, unlocks, dateKey, coreMinutes);
+  const core = buildCoreFocusStep(snapshot, unlocks, dateKey, coreMinutes, pinnedTargets);
 
   const steps: DailySessionStep[] = [warmUp, core];
 
   if (presetMinutes >= 10) {
-    steps.push(buildTechniqueStep(snapshot, unlocks, dateKey, 4, core.rudimentId));
+    steps.push(
+      buildTechniqueStep(snapshot, unlocks, dateKey, 4, core.rudimentId, pinnedTargets),
+    );
   }
   if (presetMinutes === 15) {
     steps.push(buildReadingStep(unlocks, dateKey, 4));
@@ -556,4 +582,21 @@ export function isDailySessionComplete(
 ): boolean {
   const done = getCompletedStepIdSet(record, plan.dateKey);
   return plan.steps.length > 0 && plan.steps.every((s) => done.has(s.id));
+}
+
+export function formatTimerClock(seconds: number): string {
+  const clamped = Math.max(0, Math.ceil(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export function resolveSessionTransitionKind(options: {
+  hasNextStep: boolean;
+  sessionCompleted: boolean;
+  dailyChallengeDone: boolean;
+}): "next-step" | "daily-challenge" | "finish" {
+  if (options.hasNextStep) return "next-step";
+  if (options.sessionCompleted && !options.dailyChallengeDone) return "daily-challenge";
+  return "finish";
 }

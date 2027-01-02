@@ -17,6 +17,12 @@ import {
   type UnlockState,
 } from "@/domain/curriculum";
 import {
+  buildDailySession,
+  getCompletedStepIdSet,
+  resolveDailySessionPreset,
+  type DailySessionPreset,
+} from "@/domain/dailySession";
+import {
   buildDailyChallengeScore,
   buildParrotScore,
   buildPolyrhythmScore,
@@ -37,6 +43,7 @@ import {
 } from "@/domain/routines";
 import type { Hand, ScoreMode, TimeSignature } from "@/domain/score";
 import {
+  recordDailySessionStepCompletion,
   recordSpecialDrillCompletion,
   useStickFlowStore,
   useTodayYmd,
@@ -44,6 +51,7 @@ import {
 } from "@/storage/progressStore";
 
 type PlayKind =
+  | "session"
   | "lesson"
   | "rudiment"
   | "routine"
@@ -58,6 +66,7 @@ export interface PlaySearchParams {
   kind: PlayKind;
   id?: string;
   step?: number;
+  minutes?: DailySessionPreset;
   scale?: RoutineScale;
   seed?: number;
   level?: RhythmLevel;
@@ -73,6 +82,7 @@ export interface PlaySearchParams {
 }
 
 const VALID_KINDS = new Set<PlayKind>([
+  "session",
   "lesson",
   "rudiment",
   "routine",
@@ -83,6 +93,8 @@ const VALID_KINDS = new Set<PlayKind>([
   "custom",
   "placement",
 ]);
+
+const VALID_SESSION_MINUTES = new Set<DailySessionPreset>([5, 10, 15]);
 
 const VALID_SCALES = new Set<RoutineScale>(ROUTINE_SCALE_OPTIONS.map((opt) => opt.scale));
 
@@ -97,6 +109,7 @@ const TS_MAP: Record<string, TimeSignature> = {
 };
 
 const DEFAULT_RETURNS: Record<PlayKind, string> = {
+  session: "/",
   lesson: "/curriculum",
   placement: "/curriculum",
   rudiment: "/rudiments",
@@ -121,6 +134,12 @@ export const Route = createFileRoute("/play")({
     const id = typeof search.id === "string" && search.id.trim() ? search.id.trim() : undefined;
     const step =
       search.step !== undefined ? parseIntInRange(search.step, 0, 20, 0) : undefined;
+    const rawMinutes = Number(search.minutes);
+    const minutes: DailySessionPreset | undefined = VALID_SESSION_MINUTES.has(
+      rawMinutes as DailySessionPreset,
+    )
+      ? (rawMinutes as DailySessionPreset)
+      : undefined;
     const scale =
       typeof search.scale === "string" && VALID_SCALES.has(search.scale as RoutineScale)
         ? (search.scale as RoutineScale)
@@ -158,7 +177,7 @@ export const Route = createFileRoute("/play")({
         ? search.returnTo
         : undefined;
 
-    return { kind, id, step, scale, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
+    return { kind, id, step, minutes, scale, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
   },
   component: PlayPage,
 });
@@ -854,6 +873,133 @@ function CustomPlayView({
   return <PracticeStage score={customItem.score} backTo={backTo} />;
 }
 
+function SessionPlayView({
+  search,
+  backTo,
+  unlocks,
+}: {
+  search: PlaySearchParams;
+  backTo: string;
+  unlocks: UnlockState;
+}) {
+  const navigate = useNavigate();
+  const store = useStickFlowStore();
+  const today = useTodayYmd();
+
+  const presetMinutes =
+    search.minutes ??
+    resolveDailySessionPreset(
+      store.progress.dailySession,
+      today,
+      store.progress.streak.dailyGoalMinutes,
+    );
+  const plan = buildDailySession(store.progress, unlocks, today, presetMinutes);
+  const completedIds = getCompletedStepIdSet(store.progress.dailySession, today);
+  const firstUnfinishedIdx = plan.steps.findIndex((s) => !completedIds.has(s.id));
+  const defaultIdx = firstUnfinishedIdx >= 0 ? firstUnfinishedIdx : 0;
+  const stepIndex = Math.max(
+    0,
+    Math.min(plan.steps.length - 1, search.step ?? defaultIdx),
+  );
+  const step = plan.steps[stepIndex]!;
+  const hasNext = stepIndex < plan.steps.length - 1;
+  const nextStep = hasNext ? plan.steps[stepIndex + 1] : undefined;
+  const dailyChallengeDone = store.progress.completedDailyDates.includes(today);
+  const savedSteps =
+    store.progress.dailySession?.dateKey === today
+      ? store.progress.dailySession.completedSteps
+      : undefined;
+
+  const goToStep = (nextIdx: number) => {
+    void navigate({
+      to: "/play",
+      search: {
+        kind: "session",
+        step: nextIdx,
+        minutes: presetMinutes,
+        returnTo: backTo,
+      },
+    });
+  };
+
+  const stepsOverview = plan.steps.map((item, idx) => ({
+    id: item.id,
+    roleLabel: item.roleLabel,
+    title: savedSteps?.[item.id]?.title ?? item.title,
+    done: completedIds.has(item.id),
+    current: idx === stepIndex,
+  }));
+
+  const isTimedOnlyStep = Boolean(step.targetDurationSec);
+
+  return (
+    <PracticeStage
+      score={step.score}
+      backTo={backTo}
+      backLabel="Back to Today"
+      lessonMeta={step.lessonMeta}
+      rudimentId={step.rudimentId}
+      coaching={step.coaching}
+      dailySession={{
+        stepId: step.id,
+        stepIndex,
+        totalSteps: plan.steps.length,
+        roleLabel: step.roleLabel,
+        warmUp: Boolean(step.warmUp),
+        stepsOverview,
+        dailyChallengeDone,
+        targetDurationSec: step.targetDurationSec,
+        focusCue: step.focusCue,
+        checkpoints: step.checkpoints,
+        steadyTempoRule: step.steadyTempoRule,
+        recommendedSubdivision: step.recommendedSubdivision,
+        recommendCountSyllables: step.recommendCountSyllables,
+        nextStepLabel: nextStep ? `${nextStep.roleLabel}: ${nextStep.title}` : undefined,
+        onAdvanceNext: () => {
+          if (hasNext) goToStep(stepIndex + 1);
+          else void navigate({ to: "/" });
+        },
+        onStartDailyChallenge: () =>
+          void navigate({
+            to: "/play",
+            search: { kind: "daily", returnTo: "/" },
+          }),
+        onFinishSession: () => void navigate({ to: "/" }),
+        onRecordStepComplete: (elapsedSec, creditedTakeXp) =>
+          recordDailySessionStepCompletion({
+            dateKey: today,
+            presetMinutes,
+            stepId: step.id,
+            stepTitle: step.title,
+            stepSubtitle: step.subtitle,
+            stepMinutes: step.minutes,
+            requiredStepIds: plan.steps.map((s) => s.id),
+            durationMinutes: Math.max(0.5, elapsedSec / 60),
+            bonusXp: isTimedOnlyStep ? 25 : 0,
+            creditedTakeXp,
+            addMinutesToStreak: Boolean(step.warmUp || (isTimedOnlyStep && !creditedTakeXp)),
+          }),
+      }}
+      topBarExtra={
+        hasNext ? (
+          <Button
+            size="compact"
+            variant="ghost"
+            onClick={() => goToStep(stepIndex + 1)}
+          >
+            Skip step
+          </Button>
+        ) : null
+      }
+      onTakeComplete={(res) => {
+        if (step.polyrhythmDrill && res.accuracy >= 85) {
+          recordSpecialDrillCompletion("polyrhythm");
+        }
+      }}
+    />
+  );
+}
+
 function PlayPage() {
   const search = Route.useSearch();
   const store = useStickFlowStore();
@@ -861,6 +1007,8 @@ function PlayPage() {
   const backTo = search.returnTo ?? DEFAULT_RETURNS[search.kind];
 
   switch (search.kind) {
+    case "session":
+      return <SessionPlayView search={search} backTo={backTo} unlocks={unlocks} />;
     case "lesson":
       return <LessonPlayView lessonId={search.id} backTo={backTo} unlocks={unlocks} />;
     case "placement":

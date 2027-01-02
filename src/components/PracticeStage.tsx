@@ -25,6 +25,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { MicOnsetDetector } from "@/audio/micOnset";
 import { getMidiInputManager } from "@/audio/midiInput";
+import {
+  SessionCueStrip,
+  SessionTransitionCard,
+  type DailySessionStageConfig,
+  type TimedSessionCompletion,
+} from "@/components/DailySessionStageParts";
 import { KitMonitor, type PadFlashState } from "@/components/KitMonitor";
 import {
   NotationStage,
@@ -125,6 +131,7 @@ export interface PracticeStageProps {
     minAccuracy: number;
   };
   routineBlock?: RoutineBlockConfig;
+  dailySession?: DailySessionStageConfig;
   coaching?: LessonCoaching;
   hideNotation?: boolean;
   overrideGuideNotes?: boolean;
@@ -331,26 +338,61 @@ function LessonCoachingStrip({
   );
 }
 
+function resolveStageGuideContent(
+  routineBlock?: RoutineBlockConfig,
+  dailySession?: DailySessionStageConfig,
+  coaching?: LessonCoaching,
+) {
+  if (routineBlock) {
+    return {
+      title: "How to practice this block",
+      focusCue: routineBlock.focusCue,
+      checkpoints: routineBlock.checkpoints,
+      steadyTempoRule: routineBlock.steadyTempoRule,
+      mistakeToAvoid: undefined,
+      sourceVideo: undefined,
+    };
+  }
+  if (coaching) {
+    return {
+      title: dailySession ? `${dailySession.roleLabel} guide` : "Lesson guide",
+      focusCue: coaching.focusCue,
+      checkpoints: coaching.checkpoints,
+      steadyTempoRule: coaching.steadyTempoRule,
+      mistakeToAvoid: coaching.mistakeToAvoid,
+      sourceVideo: coaching.sourceVideo,
+    };
+  }
+  if (dailySession) {
+    return {
+      title: `${dailySession.roleLabel} guide`,
+      focusCue: dailySession.focusCue,
+      checkpoints: dailySession.checkpoints,
+      steadyTempoRule: dailySession.steadyTempoRule,
+      mistakeToAvoid: undefined,
+      sourceVideo: undefined,
+    };
+  }
+  return null;
+}
+
 function StageGuideDialog({
   open,
   onOpenChange,
   routineBlock,
+  dailySession,
   coaching,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   routineBlock?: RoutineBlockConfig;
+  dailySession?: DailySessionStageConfig;
   coaching?: LessonCoaching;
 }) {
   const shape = useShape();
-  const title = routineBlock ? "How to practice this block" : coaching ? "Lesson guide" : "";
-  const focusCue = routineBlock?.focusCue ?? coaching?.focusCue ?? "";
-  const checkpoints = routineBlock?.checkpoints ?? coaching?.checkpoints ?? [];
-  const mistakeToAvoid = coaching?.mistakeToAvoid;
-  const steadyTempoRule = routineBlock?.steadyTempoRule ?? coaching?.steadyTempoRule ?? "";
-  const sourceVideo = coaching?.sourceVideo;
-
-  if (!routineBlock && !coaching) return null;
+  const guide = resolveStageGuideContent(routineBlock, dailySession, coaching);
+  if (!guide) return null;
+  const { title, focusCue, checkpoints, mistakeToAvoid, steadyTempoRule, sourceVideo } = guide;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1335,6 +1377,7 @@ function usePracticeSession(opts: {
   metronomeOn: boolean;
   metronomeSubdivision: MetronomeSubdivision;
   playAlongSelfCheck: boolean;
+  suppressLoopScoring?: boolean;
   overrideGuideNotes?: boolean;
   lessonMeta?: PracticeStageProps["lessonMeta"];
   rudimentId?: string;
@@ -1354,6 +1397,7 @@ function usePracticeSession(opts: {
     metronomeOn,
     metronomeSubdivision,
     playAlongSelfCheck,
+    suppressLoopScoring = false,
     overrideGuideNotes,
     lessonMeta,
     rudimentId,
@@ -1447,14 +1491,33 @@ function usePracticeSession(opts: {
     [flashPad, playAlongSelfCheck, prefs.latencyOffsetMs, prefs.timingPreset],
   );
 
+  const peekLoopAccuracy = useCallback((): number | null => {
+    const hitsToGrade =
+      lastCompletedCycleHitsRef.current.length > 0
+        ? lastCompletedCycleHitsRef.current
+        : hitsRef.current;
+    if (hitsToGrade.length === 0) return null;
+    const target = effectiveScoreRef.current;
+    const res = gradePerformance(target, hitsToGrade, {
+      bpm: bpmRef.current,
+      preset: prefs.timingPreset,
+      inputLane: lastHitLaneRef.current,
+      latencyOffsetMs: prefs.latencyOffsetMs,
+      enforceSticking: target.enforceSticking,
+      wrapCycleSec: cycleSecRef.current,
+    });
+    return res.accuracy;
+  }, [prefs.latencyOffsetMs, prefs.timingPreset]);
+
   const stopPlayback = useCallback(
-    (gradeIfLooped = false) => {
+    (gradeIfLooped = false): boolean => {
       const hitsToGrade =
         lastCompletedCycleHitsRef.current.length > 0
           ? lastCompletedCycleHitsRef.current
           : hitsRef.current;
       const shouldGradeLoop =
         gradeIfLooped &&
+        !suppressLoopScoring &&
         isPlayingRef.current &&
         (loopEnabledRef.current || speedTrainerRef.current.enabled) &&
         hitsToGrade.length > 0 &&
@@ -1469,7 +1532,7 @@ function usePracticeSession(opts: {
         rafRef.current = null;
       }
 
-      if (!shouldGradeLoop) return;
+      if (!shouldGradeLoop) return false;
       const target = effectiveScoreRef.current;
       const runBpm = bpmRef.current;
       const result = gradePerformance(target, hitsToGrade, {
@@ -1489,6 +1552,7 @@ function usePracticeSession(opts: {
       takeKeyRef.current += 1;
       setLastResult({ result, xpGained, newlyMastered, takeKey: takeKeyRef.current });
       onTakeComplete?.(result, xpGained, newlyMastered);
+      return true;
     },
     [
       isWholeScore,
@@ -1497,6 +1561,7 @@ function usePracticeSession(opts: {
       prefs.latencyOffsetMs,
       prefs.timingPreset,
       rudimentId,
+      suppressLoopScoring,
     ],
   );
 
@@ -1633,6 +1698,7 @@ function usePracticeSession(opts: {
     appliedCalibKey,
     setAppliedCalibKey,
     registerHit,
+    peekLoopAccuracy,
     startPlayback,
     stopPlayback,
   };
@@ -1651,10 +1717,20 @@ function usePracticeInputListeners(opts: {
   ) => void;
   startPlayback: () => void;
   onRestart: () => void;
-  stopPlayback: (gradeIfLooped: boolean) => void;
+  onStop: () => void;
+  onEnterTransition?: () => void;
 }) {
-  const { mode, modalOpen, disabledPlay, isPlayingRef, registerHit, startPlayback, onRestart, stopPlayback } =
-    opts;
+  const {
+    mode,
+    modalOpen,
+    disabledPlay,
+    isPlayingRef,
+    registerHit,
+    startPlayback,
+    onRestart,
+    onStop,
+    onEnterTransition,
+  } = opts;
 
   useEffect(() => {
     return getMidiInputManager().onHit((p) => registerHit(p.piece, "midi", p.velocity, p.hand));
@@ -1663,19 +1739,34 @@ function usePracticeInputListeners(opts: {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || modalOpen || isEditableElement(e.target)) return;
+      if (e.code === "Enter" && !isPlayingRef.current && onEnterTransition) {
+        e.preventDefault();
+        onEnterTransition();
+        return;
+      }
       dispatchPracticeKey(e, {
         mode,
         isPlaying: isPlayingRef.current,
         disabledPlay,
         onStart: () => startPlayback(),
         onRestart,
-        onStop: () => stopPlayback(true),
+        onStop,
         onHit: (piece, velocity, hand) => registerHit(piece, "keys", velocity, hand),
       });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [disabledPlay, isPlayingRef, modalOpen, mode, onRestart, registerHit, startPlayback, stopPlayback]);
+  }, [
+    disabledPlay,
+    isPlayingRef,
+    modalOpen,
+    mode,
+    onEnterTransition,
+    onRestart,
+    onStop,
+    registerHit,
+    startPlayback,
+  ]);
 }
 
 function useRoutineBlockTimer(
@@ -1719,17 +1810,35 @@ function useRoutineBlockTimer(
 
 function StageGuideStrip({
   routineBlock,
+  dailySession,
   coaching,
   remainingSec,
   blockFinished,
+  canAdvanceWarmUpEarly,
+  onAdvanceWarmUpEarly,
   onOpenGuide,
 }: {
   routineBlock?: RoutineBlockConfig;
+  dailySession?: DailySessionStageConfig;
   coaching?: LessonCoaching;
   remainingSec: number;
   blockFinished: boolean;
+  canAdvanceWarmUpEarly: boolean;
+  onAdvanceWarmUpEarly: () => void;
   onOpenGuide: () => void;
 }) {
+  if (dailySession) {
+    return (
+      <SessionCueStrip
+        session={dailySession}
+        remainingSec={remainingSec}
+        blockFinished={blockFinished}
+        canAdvanceWarmUpEarly={canAdvanceWarmUpEarly}
+        onAdvanceWarmUpEarly={onAdvanceWarmUpEarly}
+        onOpenGuide={onOpenGuide}
+      />
+    );
+  }
   if (routineBlock) {
     return (
       <RoutineCueStrip
@@ -1748,9 +1857,17 @@ function StageGuideStrip({
 
 function StageBodyContent({
   routineBlock,
+  dailySession,
+  lessonMeta,
   coaching,
   remainingSec,
   blockFinished,
+  canAdvanceWarmUpEarly,
+  timedCompletion,
+  sessionBonusXp,
+  sessionCompleted,
+  onAdvanceWarmUpEarly,
+  onDismissTimedCompletion,
   onOpenGuide,
   stageRef,
   effectiveScore,
@@ -1771,6 +1888,7 @@ function StageBodyContent({
   missedOverride,
   onPracticeMissedBars,
   onApplyCalibration,
+  onPlayOrStop,
   onRestart,
   onDisableLoop,
   onCycleSubdivision,
@@ -1778,9 +1896,17 @@ function StageBodyContent({
   onClearMissedOverride,
 }: {
   routineBlock?: RoutineBlockConfig;
+  dailySession?: DailySessionStageConfig;
+  lessonMeta?: PracticeStageProps["lessonMeta"];
   coaching?: LessonCoaching;
   remainingSec: number;
   blockFinished: boolean;
+  canAdvanceWarmUpEarly: boolean;
+  timedCompletion: TimedSessionCompletion | null;
+  sessionBonusXp: number;
+  sessionCompleted: boolean;
+  onAdvanceWarmUpEarly: () => void;
+  onDismissTimedCompletion: () => void;
   onOpenGuide: () => void;
   stageRef: React.RefObject<NotationStageHandle | null>;
   effectiveScore: DrumScore;
@@ -1801,19 +1927,27 @@ function StageBodyContent({
   missedOverride: DrumScore | null;
   onPracticeMissedBars: (bars: number[]) => void;
   onApplyCalibration: (hintMs: number, key: number) => void;
+  onPlayOrStop: () => void;
   onRestart: () => void;
   onDisableLoop: () => void;
   onCycleSubdivision: () => void;
   onDisableSpeed: () => void;
   onClearMissedOverride: () => void;
 }) {
+  const showSessionTransition = Boolean(
+    dailySession && (timedCompletion || session.lastResult),
+  );
+
   return (
     <div className="flex-1 flex flex-col justify-center gap-4 md:gap-6 px-3 sm:px-6 md:px-10 py-4 md:py-6 max-w-6xl w-full mx-auto">
       <StageGuideStrip
         routineBlock={routineBlock}
+        dailySession={dailySession}
         coaching={coaching}
         remainingSec={remainingSec}
         blockFinished={blockFinished}
+        canAdvanceWarmUpEarly={canAdvanceWarmUpEarly}
+        onAdvanceWarmUpEarly={onAdvanceWarmUpEarly}
         onOpenGuide={onOpenGuide}
       />
 
@@ -1832,7 +1966,36 @@ function StageBodyContent({
         theme={resolvedTheme}
       />
 
-      {session.lastResult ? (
+      {showSessionTransition && dailySession ? (
+        <SessionTransitionCard
+          session={dailySession}
+          timedCompletion={timedCompletion}
+          take={session.lastResult}
+          lessonMeta={lessonMeta}
+          sessionBonusXp={sessionBonusXp}
+          sessionCompleted={sessionCompleted}
+          calibrationBanner={
+            session.lastResult ? (
+              <ResultsCalibrationBanner
+                calibrationHintMs={session.lastResult.result.calibrationHintMs}
+                takeKey={session.lastResult.takeKey}
+                appliedCalibKey={session.appliedCalibKey}
+                latencyOffsetMs={prefs.latencyOffsetMs}
+                onApplyCalibration={onApplyCalibration}
+              />
+            ) : null
+          }
+          onPracticeMissedBars={onPracticeMissedBars}
+          onTryAgain={() => {
+            onDismissTimedCompletion();
+            onRestart();
+          }}
+          onDismiss={() => {
+            onDismissTimedCompletion();
+            session.setLastResult(null);
+          }}
+        />
+      ) : session.lastResult ? (
         <StageResultsCard
           take={session.lastResult}
           latencyOffsetMs={prefs.latencyOffsetMs}
@@ -1855,9 +2018,7 @@ function StageBodyContent({
             micActive={mic.micActive}
             micLevel={mic.micLevel}
             hasMissedOverride={missedOverride !== null}
-            onPlayOrStop={() =>
-              session.isPlaying ? session.stopPlayback(true) : session.startPlayback()
-            }
+            onPlayOrStop={onPlayOrStop}
             onRestart={onRestart}
             onDisableLoop={onDisableLoop}
             onCycleSubdivision={onCycleSubdivision}
@@ -1878,10 +2039,198 @@ function StageBodyContent({
 }
 
 export function PracticeStage(props: PracticeStageProps) {
-  const stageKey = props.routineBlock
-    ? `${props.score.id}-${props.routineBlock.routineId}-${props.routineBlock.stepId}-${props.routineBlock.targetDurationSec}`
-    : props.score.id;
+  const stageKey = props.dailySession
+    ? `${props.score.id}-session-${props.dailySession.stepId}-${props.dailySession.stepIndex}-${props.dailySession.targetDurationSec ?? 0}`
+    : props.routineBlock
+      ? `${props.score.id}-${props.routineBlock.routineId}-${props.routineBlock.stepId}-${props.routineBlock.targetDurationSec}`
+      : props.score.id;
   return <PracticeStageInner key={stageKey} {...props} />;
+}
+
+function resolveInitialSubdivision(
+  routineBlock?: RoutineBlockConfig,
+  dailySession?: DailySessionStageConfig,
+  coaching?: LessonCoaching,
+): MetronomeSubdivision {
+  if (routineBlock) return routineBlock.recommendedSubdivision;
+  if (dailySession) return dailySession.recommendedSubdivision;
+  return coaching?.recommendedSubdivision ?? 1;
+}
+
+function resolveInitialCountSyllables(
+  routineBlock?: RoutineBlockConfig,
+  dailySession?: DailySessionStageConfig,
+  coaching?: LessonCoaching,
+): boolean | null {
+  if (
+    routineBlock?.recommendCountSyllables ||
+    dailySession?.recommendCountSyllables ||
+    coaching?.recommendCountSyllables
+  ) {
+    return true;
+  }
+  return null;
+}
+
+function useStageSessionFlow(opts: {
+  routineBlock?: RoutineBlockConfig;
+  dailySession?: DailySessionStageConfig;
+  timedDurationSec: number;
+  isPlaying: boolean;
+  hasLastResult: boolean;
+  peekLoopAccuracy: () => number | null;
+  stopPlayback: (gradeIfLooped: boolean) => boolean;
+  startPlayback: () => void;
+}) {
+  const {
+    routineBlock,
+    dailySession,
+    timedDurationSec,
+    isPlaying,
+    hasLastResult,
+    peekLoopAccuracy,
+    stopPlayback,
+    startPlayback,
+  } = opts;
+
+  const [timedCompletion, setTimedCompletion] = useState<TimedSessionCompletion | null>(null);
+  const [sessionOutcome, setSessionOutcome] = useState<{ bonusXp: number; completed: boolean }>({
+    bonusXp: 0,
+    completed: false,
+  });
+  const stepRecordedRef = useRef(false);
+
+  const recordRoutineOnce = useCallback(
+    (durationMinutes: number) => {
+      if (!routineBlock || stepRecordedRef.current) return;
+      stepRecordedRef.current = true;
+      recordRoutineStepCompletion({
+        routineId: routineBlock.routineId,
+        stepId: routineBlock.stepId,
+        totalSteps: routineBlock.totalSteps,
+        durationMinutes,
+      });
+      routineBlock.onBlockComplete?.();
+      void syncGuestAndPullCloud().catch(() => undefined);
+    },
+    [routineBlock],
+  );
+
+  const recordDailySessionOnce = useCallback(
+    (elapsedSec: number, creditedTakeXp?: number) => {
+      if (!dailySession) return { sessionJustCompleted: false, xpGained: 0 };
+      if (stepRecordedRef.current) {
+        return { sessionJustCompleted: sessionOutcome.completed, xpGained: 0 };
+      }
+      stepRecordedRef.current = true;
+      const res = dailySession.onRecordStepComplete(elapsedSec, creditedTakeXp);
+      setSessionOutcome({ bonusXp: res.xpGained, completed: res.sessionJustCompleted });
+      void syncGuestAndPullCloud().catch(() => undefined);
+      return res;
+    },
+    [dailySession, sessionOutcome.completed],
+  );
+
+  const handleTimedBlockExpired = useCallback(() => {
+    if (dailySession) {
+      const acc = peekLoopAccuracy();
+      const graded = dailySession.warmUp ? false : stopPlayback(true);
+      if (dailySession.warmUp) stopPlayback(false);
+      const res = recordDailySessionOnce(timedDurationSec);
+      if (!graded) {
+        setTimedCompletion({
+          xpGained: res.xpGained,
+          elapsedSec: timedDurationSec,
+          accuracy: acc,
+          sessionJustCompleted: res.sessionJustCompleted,
+        });
+      }
+      return;
+    }
+    if (!routineBlock) return;
+    recordRoutineOnce(Math.max(0.5, routineBlock.targetDurationSec / 60));
+    stopPlayback(true);
+  }, [
+    dailySession,
+    peekLoopAccuracy,
+    recordDailySessionOnce,
+    recordRoutineOnce,
+    routineBlock,
+    stopPlayback,
+    timedDurationSec,
+  ]);
+
+  const routineTimer = useRoutineBlockTimer(
+    timedDurationSec,
+    timedDurationSec > 0 && isPlaying,
+    handleTimedBlockExpired,
+  );
+
+  const elapsedSec = Math.max(0, timedDurationSec - routineTimer.remainingSec);
+  const canAdvanceWarmUpEarly = Boolean(dailySession?.warmUp && elapsedSec >= 30);
+
+  const completeWarmUpEarly = useCallback(
+    (advanceImmediately: boolean) => {
+      if (!dailySession?.warmUp) return;
+      const acc = peekLoopAccuracy();
+      stopPlayback(false);
+      const playedSec = Math.max(30, elapsedSec);
+      const res = recordDailySessionOnce(playedSec);
+      if (advanceImmediately) {
+        dailySession.onAdvanceNext();
+        return;
+      }
+      setTimedCompletion({
+        xpGained: res.xpGained,
+        elapsedSec: playedSec,
+        accuracy: acc,
+        sessionJustCompleted: res.sessionJustCompleted,
+      });
+    },
+    [dailySession, elapsedSec, peekLoopAccuracy, recordDailySessionOnce, stopPlayback],
+  );
+
+  const handleStopRequest = useCallback(() => {
+    if (dailySession?.warmUp) {
+      if (elapsedSec >= 30) completeWarmUpEarly(false);
+      else stopPlayback(false);
+      return;
+    }
+    stopPlayback(true);
+  }, [completeWarmUpEarly, dailySession?.warmUp, elapsedSec, stopPlayback]);
+
+  const handleRestart = useCallback(() => {
+    setTimedCompletion(null);
+    if (timedDurationSec > 0) routineTimer.resetTimer();
+    startPlayback();
+  }, [routineTimer, startPlayback, timedDurationSec]);
+
+  const hasTransition = Boolean(dailySession && (timedCompletion || hasLastResult));
+  const handleEnterTransition = useMemo(() => {
+    if (!hasTransition || !dailySession) return undefined;
+    return () => {
+      if (dailySession.nextStepLabel) {
+        dailySession.onAdvanceNext();
+      } else if (sessionOutcome.completed && !dailySession.dailyChallengeDone) {
+        dailySession.onStartDailyChallenge();
+      } else {
+        dailySession.onFinishSession();
+      }
+    };
+  }, [dailySession, hasTransition, sessionOutcome.completed]);
+
+  return {
+    timedCompletion,
+    setTimedCompletion,
+    sessionOutcome,
+    routineTimer,
+    canAdvanceWarmUpEarly,
+    recordDailySessionOnce,
+    completeWarmUpEarly,
+    handleStopRequest,
+    handleRestart,
+    handleEnterTransition,
+  };
 }
 
 function PracticeStageInner({
@@ -1895,6 +2244,7 @@ function PracticeStageInner({
   dailyDateKey,
   placementMeta,
   routineBlock,
+  dailySession,
   coaching,
   hideNotation = false,
   overrideGuideNotes,
@@ -1909,22 +2259,24 @@ function PracticeStageInner({
   const resolvedTheme = useResolvedTheme();
   const prefs = store.preferences;
 
+  const timedDurationSec =
+    routineBlock?.targetDurationSec ?? dailySession?.targetDurationSec ?? 0;
+
   const [bpmOverride, setBpmOverride] = useState<number | null>(null);
   const [missedOverride, setMissedOverride] = useState<DrumScore | null>(null);
   const [loopStartBar, setLoopStartBar] = useState(1);
   const [loopEndBar, setLoopEndBar] = useState(score.bars);
-  const [loopEnabled, setLoopEnabled] = useState(Boolean(routineBlock));
-  const [metronomeSubdivision, setMetronomeSubdivision] = useState<MetronomeSubdivision>(
-    routineBlock?.recommendedSubdivision ?? coaching?.recommendedSubdivision ?? 1,
+  const [loopEnabled, setLoopEnabled] = useState(timedDurationSec > 0);
+  const [metronomeSubdivision, setMetronomeSubdivision] = useState<MetronomeSubdivision>(() =>
+    resolveInitialSubdivision(routineBlock, dailySession, coaching),
   );
-  const [countSyllablesOverride, setCountSyllablesOverride] = useState<boolean | null>(
-    routineBlock?.recommendCountSyllables || coaching?.recommendCountSyllables ? true : null,
+  const [countSyllablesOverride, setCountSyllablesOverride] = useState<boolean | null>(() =>
+    resolveInitialCountSyllables(routineBlock, dailySession, coaching),
   );
   const [playAlongSelfCheck, setPlayAlongSelfCheck] = useState(false);
   const [metronomeOn, setMetronomeOn] = useState(true);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const stepRecordedRef = useRef(false);
   const [speedTrainer, setSpeedTrainer] = useState<SpeedTrainerState>({
     enabled: false,
     currentBpm: score.bpm,
@@ -1946,20 +2298,16 @@ function PracticeStageInner({
   const isWholeScore =
     missedOverride === null && clampedStartBar === 1 && clampedEndBar === score.bars;
 
-  const recordRoutineOnce = useCallback(
-    (durationMinutes: number) => {
-      if (!routineBlock || stepRecordedRef.current) return;
-      stepRecordedRef.current = true;
-      recordRoutineStepCompletion({
-        routineId: routineBlock.routineId,
-        stepId: routineBlock.stepId,
-        totalSteps: routineBlock.totalSteps,
-        durationMinutes,
-      });
-      routineBlock.onBlockComplete?.();
-      void syncGuestAndPullCloud().catch(() => undefined);
+  const recordStepRef = useRef<(elapsedSec: number, creditedTakeXp?: number) => void>(() => {});
+  const handleSessionAwareTakeComplete = useCallback(
+    (result: PerformanceResult, xpGained: number, newlyMastered: boolean) => {
+      onTakeComplete?.(result, xpGained, newlyMastered);
+      if (dailySession && !dailySession.warmUp) {
+        const takeSec = Math.max(30, Math.round(totalBeats(effectiveScore) * (60 / bpm)));
+        recordStepRef.current(takeSec, xpGained);
+      }
     },
-    [routineBlock],
+    [bpm, dailySession, effectiveScore, onTakeComplete],
   );
 
   const session = usePracticeSession({
@@ -1972,6 +2320,7 @@ function PracticeStageInner({
     metronomeOn,
     metronomeSubdivision,
     playAlongSelfCheck,
+    suppressLoopScoring: Boolean(dailySession?.warmUp),
     overrideGuideNotes,
     lessonMeta,
     rudimentId,
@@ -1979,38 +2328,38 @@ function PracticeStageInner({
     placementMeta,
     onSpeedTrainerChange: setSpeedTrainer,
     onBpmBump: setBpmOverride,
-    onTakeComplete,
+    onTakeComplete: handleSessionAwareTakeComplete,
   });
 
-  const { registerHit, startPlayback, stopPlayback, isPlayingRef } = session;
-  const mic = usePracticeMic(prefs, registerHit, session.setLane);
+  const mic = usePracticeMic(prefs, session.registerHit, session.setLane);
 
-  const handleRoutineTimerExpired = useCallback(() => {
-    if (!routineBlock) return;
-    recordRoutineOnce(Math.max(0.5, routineBlock.targetDurationSec / 60));
-    stopPlayback(true);
-  }, [recordRoutineOnce, routineBlock, stopPlayback]);
+  const flow = useStageSessionFlow({
+    routineBlock,
+    dailySession,
+    timedDurationSec,
+    isPlaying: session.isPlaying,
+    hasLastResult: Boolean(session.lastResult),
+    peekLoopAccuracy: session.peekLoopAccuracy,
+    stopPlayback: session.stopPlayback,
+    startPlayback: session.startPlayback,
+  });
 
-  const routineTimer = useRoutineBlockTimer(
-    routineBlock?.targetDurationSec ?? 0,
-    Boolean(routineBlock) && session.isPlaying,
-    handleRoutineTimerExpired,
-  );
-
-  const handleRestart = useCallback(() => {
-    if (routineBlock) routineTimer.resetTimer();
-    startPlayback();
-  }, [routineBlock, routineTimer, startPlayback]);
+  useEffect(() => {
+    recordStepRef.current = (sec, creditedXp) => {
+      flow.recordDailySessionOnce(sec, creditedXp);
+    };
+  }, [flow]);
 
   usePracticeInputListeners({
     mode: effectiveScore.mode,
     modalOpen: customizeOpen || guideOpen,
     disabledPlay,
-    isPlayingRef,
-    registerHit,
-    startPlayback,
-    onRestart: handleRestart,
-    stopPlayback,
+    isPlayingRef: session.isPlayingRef,
+    registerHit: session.registerHit,
+    startPlayback: session.startPlayback,
+    onRestart: flow.handleRestart,
+    onStop: flow.handleStopRequest,
+    onEnterTransition: flow.handleEnterTransition,
   });
 
   const stopIfPlaying = () => {
@@ -2048,9 +2397,17 @@ function PracticeStageInner({
 
       <StageBodyContent
         routineBlock={routineBlock}
+        dailySession={dailySession}
+        lessonMeta={lessonMeta}
         coaching={coaching}
-        remainingSec={routineTimer.remainingSec}
-        blockFinished={routineTimer.blockFinished}
+        remainingSec={flow.routineTimer.remainingSec}
+        blockFinished={flow.routineTimer.blockFinished}
+        canAdvanceWarmUpEarly={flow.canAdvanceWarmUpEarly}
+        timedCompletion={flow.timedCompletion}
+        sessionBonusXp={flow.sessionOutcome.bonusXp}
+        sessionCompleted={flow.sessionOutcome.completed}
+        onAdvanceWarmUpEarly={() => flow.completeWarmUpEarly(true)}
+        onDismissTimedCompletion={() => flow.setTimedCompletion(null)}
         onOpenGuide={() => setGuideOpen(true)}
         stageRef={session.stageRef}
         effectiveScore={effectiveScore}
@@ -2080,7 +2437,10 @@ function PracticeStageInner({
           updatePreferences({ latencyOffsetMs: prefs.latencyOffsetMs + hintMs });
           session.setAppliedCalibKey(key);
         }}
-        onRestart={handleRestart}
+        onPlayOrStop={() =>
+          session.isPlaying ? flow.handleStopRequest() : session.startPlayback()
+        }
+        onRestart={flow.handleRestart}
         onDisableLoop={() => {
           stopIfPlaying();
           setLoopEnabled(false);
@@ -2156,6 +2516,7 @@ function PracticeStageInner({
         open={guideOpen}
         onOpenChange={setGuideOpen}
         routineBlock={routineBlock}
+        dailySession={dailySession}
         coaching={coaching}
       />
     </div>

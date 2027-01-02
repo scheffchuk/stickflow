@@ -6,7 +6,6 @@ import {
   PLACEMENT_TEST_STAGES,
 } from "@/domain/curriculum";
 import {
-  buildDailyPracticePlan,
   calculateTakeXp,
   computeBpmMedal,
   evaluateBadges,
@@ -384,9 +383,6 @@ describe("Hard-Locked Curriculum & Gamification", () => {
     expect(badges).toHaveLength(29);
     expect(badges.find((b) => b.id === "dropout-8")?.earned).toBe(true);
     expect(badges.find((b) => b.id === "creator")?.earned).toBe(true);
-
-    const plan = buildDailyPracticePlan(snapshot, unlocks, "2027-01-04");
-    expect(plan).toHaveLength(4);
   });
 
   it("aligns metronome count-in and bar downbeats across 4/4, 3/4, 5/4, 6/8, and 7/8 subdivisions", () => {

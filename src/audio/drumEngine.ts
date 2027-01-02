@@ -3,6 +3,7 @@ import {
   ACOUSTIC_SAMPLE_MANIFEST,
   CLICK_SAMPLE_URLS,
   clampAudioMixerConfig,
+  computeHiHatChokeStartGain,
   DEFAULT_AUDIO_MIXER,
   DRUM_PAN_POSITIONS,
   DRUM_ROOM_SENDS,
@@ -15,6 +16,7 @@ import {
   velocityToGain,
   type AudioMixerConfig,
   type SampleVoiceId,
+  type ScheduledOpenHatEnvelope,
   type VelocityLayer,
 } from "@/domain/drumAudio";
 import type { MetronomeSubdivision } from "@/domain/routines";
@@ -395,6 +397,10 @@ export interface TriggerPieceOptions {
   forwardMidiOut?: boolean;
 }
 
+interface OpenHatVoice extends ScheduledOpenHatEnvelope {
+  gain: GainNode;
+}
+
 export class DrumAudioEngine {
   private ctx: AudioContext | null = null;
   private synthBank: SynthSampleBank | null = null;
@@ -411,9 +417,10 @@ export class DrumAudioEngine {
   private roomReturnGain: GainNode | null = null;
 
   private mixer: AudioMixerConfig = { ...DEFAULT_AUDIO_MIXER };
-  private openHatGains = new Set<GainNode>();
+  private openHatVoices = new Set<OpenHatVoice>();
   private lastRoundRobin = new Map<string, number>();
   private schedulerId: number | null = null;
+  private previewSeq = 0;
   private activeSources = new Set<AudioBufferSourceNode>();
 
   public isPlaying = false;
@@ -470,14 +477,17 @@ export class DrumAudioEngine {
       this.roomReturnGain = roomReturnGain;
       this.synthBank = createSynthFallbackBank(ctx);
 
-      this.applyMixerGains();
+      this.applyMixerGains(true);
     }
 
     if (this.ctx.state !== "running") {
       void this.ctx.resume();
     }
 
-    if (this.mixer.soundKit !== "synth" && this.sampleLoadState === "idle") {
+    if (
+      this.mixer.soundKit !== "synth" &&
+      (this.sampleLoadState === "idle" || this.sampleLoadState === "fallback")
+    ) {
       void this.preloadAcousticSamples();
     }
 
@@ -486,8 +496,12 @@ export class DrumAudioEngine {
 
   hydrateMixer(patch: Partial<AudioMixerConfig>): void {
     this.mixer = clampAudioMixerConfig(patch, this.mixer);
-    this.applyMixerGains();
-    if (this.ctx && this.mixer.soundKit !== "synth" && this.sampleLoadState === "idle") {
+    this.applyMixerGains(false);
+    if (
+      this.ctx &&
+      this.mixer.soundKit !== "synth" &&
+      (this.sampleLoadState === "idle" || this.sampleLoadState === "fallback")
+    ) {
       void this.preloadAcousticSamples();
     }
   }
@@ -507,14 +521,25 @@ export class DrumAudioEngine {
     for (const listener of this.loadListeners) listener(next);
   }
 
-  private applyMixerGains(): void {
+  private applyMixerGains(immediate: boolean): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const roomScale = this.mixer.soundKit === "tight-studio" ? 0.35 : 0.72;
-    this.userHitsBus?.gain.setTargetAtTime(this.mixer.userHitsVolume, now, 0.015);
-    this.guideBus?.gain.setTargetAtTime(this.mixer.guideVolume, now, 0.015);
-    this.metronomeBus?.gain.setTargetAtTime(this.mixer.metronomeVolume, now, 0.015);
-    this.roomReturnGain?.gain.setTargetAtTime(this.mixer.roomAmbience * roomScale, now, 0.02);
+    const roomGain = this.mixer.roomAmbience * roomScale;
+    const apply = (node: GainNode | null, value: number, tc: number) => {
+      if (!node) return;
+      if (immediate) {
+        node.gain.cancelScheduledValues(now);
+        node.gain.setValueAtTime(value, now);
+        node.gain.value = value;
+      } else {
+        node.gain.setTargetAtTime(value, now, tc);
+      }
+    };
+    apply(this.userHitsBus, this.mixer.userHitsVolume, 0.015);
+    apply(this.guideBus, this.mixer.guideVolume, 0.015);
+    apply(this.metronomeBus, this.mixer.metronomeVolume, 0.015);
+    apply(this.roomReturnGain, roomGain, 0.02);
   }
 
   private async decodeSampleUrl(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
@@ -541,7 +566,7 @@ export class DrumAudioEngine {
     this.setSampleLoadState("loading");
 
     this.sampleLoadPromise = (async () => {
-      let decodedCount = 0;
+      let drumDecodedCount = 0;
 
       const clickEntries = Object.entries(CLICK_SAMPLE_URLS) as [
         keyof AcousticClickBank,
@@ -552,7 +577,6 @@ export class DrumAudioEngine {
           const buf = await this.decodeSampleUrl(ctx, url);
           if (buf) {
             this.acousticClicks[key] = buf;
-            decodedCount += 1;
           }
         }),
       );
@@ -583,13 +607,18 @@ export class DrumAudioEngine {
             layerArr.push(buf);
             voiceEntry[item.layer] = layerArr;
             this.acousticBank[item.voice] = voiceEntry;
-            decodedCount += 1;
+            drumDecodedCount += 1;
           }
         }
       };
 
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
-      this.setSampleLoadState(decodedCount > 0 ? "ready" : "fallback");
+      if (drumDecodedCount > 0) {
+        this.setSampleLoadState("ready");
+      } else {
+        this.sampleLoadPromise = null;
+        this.setSampleLoadState("fallback");
+      }
     })();
 
     return this.sampleLoadPromise;
@@ -620,7 +649,11 @@ export class DrumAudioEngine {
           const pool = voiceBank[layer];
           if (pool && pool.length > 0) {
             const rrKey = `${voice}:${layer}`;
-            const nextIdx = nextRoundRobinIndex(pool.length, this.lastRoundRobin.get(rrKey));
+            const nextIdx = nextRoundRobinIndex(
+              pool.length,
+              this.lastRoundRobin.get(rrKey),
+              Math.random(),
+            );
             this.lastRoundRobin.set(rrKey, nextIdx);
             const picked = pool[nextIdx];
             if (picked) return { buffer: picked, isAcoustic: true };
@@ -636,16 +669,18 @@ export class DrumAudioEngine {
   }
 
   private chokeOpenHiHats(when: number): void {
-    for (const gainNode of this.openHatGains) {
+    for (const entry of this.openHatVoices) {
+      const startGain = computeHiHatChokeStartGain(entry, when);
+      if (startGain === null) continue;
+      this.openHatVoices.delete(entry);
       try {
-        gainNode.gain.cancelScheduledValues(when);
-        gainNode.gain.setValueAtTime(Math.max(0.001, gainNode.gain.value), when);
-        gainNode.gain.exponentialRampToValueAtTime(0.0008, when + 0.028);
+        entry.gain.gain.cancelScheduledValues(when);
+        entry.gain.gain.setValueAtTime(startGain, when);
+        entry.gain.gain.exponentialRampToValueAtTime(0.0008, when + 0.028);
       } catch {
-        this.openHatGains.delete(gainNode);
+        continue;
       }
     }
-    this.openHatGains.clear();
   }
 
   triggerPiece(piece: DrumPiece, options?: TriggerPieceOptions): void {
@@ -711,6 +746,8 @@ export class DrumAudioEngine {
   }
 
   async playKitPreview(): Promise<void> {
+    this.stop();
+    const seq = ++this.previewSeq;
     const ctx = this.ensureContext();
     if (this.mixer.soundKit !== "synth" && this.sampleLoadState !== "ready") {
       await Promise.race([
@@ -720,6 +757,7 @@ export class DrumAudioEngine {
         }),
       ]);
     }
+    if (seq !== this.previewSeq) return;
     const t0 = ctx.currentTime + 0.06;
     const step = 0.145;
     const pattern: readonly { beat: number; piece: DrumPiece; velocity: number }[] = [
@@ -773,13 +811,18 @@ export class DrumAudioEngine {
 
     const hitGain = ctx.createGain();
     const level = Math.max(0.001, velocityToGain(velocity, voice));
+    hitGain.gain.value = level;
     hitGain.gain.setValueAtTime(level, when);
 
+    let tightHoldSec: number | null = null;
+    let tightEndSec: number | null = null;
     if (this.mixer.soundKit === "tight-studio") {
       const tightDecay = TIGHT_DECAY_SEC[voice];
       if (tightDecay && buffer.duration > tightDecay + 0.05) {
-        hitGain.gain.setValueAtTime(level, when + tightDecay * 0.55);
-        hitGain.gain.exponentialRampToValueAtTime(0.001, when + tightDecay);
+        tightHoldSec = when + tightDecay * 0.55;
+        tightEndSec = when + tightDecay;
+        hitGain.gain.setValueAtTime(level, tightHoldSec);
+        hitGain.gain.exponentialRampToValueAtTime(0.001, tightEndSec);
       }
     }
 
@@ -805,14 +848,17 @@ export class DrumAudioEngine {
     }
 
     const isOpenHat = voice === "hihat-open" || voice === "hihat-semi";
-    if (isOpenHat) {
-      this.openHatGains.add(hitGain);
+    const openHatEntry: OpenHatVoice | null = isOpenHat
+      ? { gain: hitGain, startSec: when, level, tightHoldSec, tightEndSec }
+      : null;
+    if (openHatEntry) {
+      this.openHatVoices.add(openHatEntry);
     }
 
     this.activeSources.add(src);
     src.onended = () => {
       this.activeSources.delete(src);
-      if (isOpenHat) this.openHatGains.delete(hitGain);
+      if (openHatEntry) this.openHatVoices.delete(openHatEntry);
       src.disconnect();
       filter.disconnect();
       hitGain.disconnect();
@@ -927,7 +973,7 @@ export class DrumAudioEngine {
           if (noteSec > horizon) break;
 
           this.triggerPiece(note.piece, {
-            velocity: note.accent ? 118 : note.ghost ? 40 : 88,
+            velocity: note.accent ? 118 : note.ghost || note.piece === "snare-ghost" ? 40 : 88,
             whenSec: noteSec,
             grace: note.grace,
             bus: "guide",
@@ -961,11 +1007,12 @@ export class DrumAudioEngine {
 
   stop(): void {
     this.isPlaying = false;
+    this.previewSeq += 1;
     if (this.schedulerId !== null) {
       window.clearInterval(this.schedulerId);
       this.schedulerId = null;
     }
-    this.openHatGains.clear();
+    this.openHatVoices.clear();
     for (const src of this.activeSources) {
       try {
         src.stop();

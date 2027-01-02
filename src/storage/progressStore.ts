@@ -137,7 +137,7 @@ function createInitialState(): LocalStoreState {
       midiHiHatClosedThreshold: DEFAULT_MIDI_HYGIENE.hiHatClosedThreshold,
       soundKit: DEFAULT_AUDIO_MIXER.soundKit,
       userHitsVolume: DEFAULT_AUDIO_MIXER.userHitsVolume,
-      muteMidiLocalHits: DEFAULT_AUDIO_MIXER.muteMidiLocalHits,
+      muteMidiLocalHits: false,
       guideVolume: DEFAULT_AUDIO_MIXER.guideVolume,
       metronomeVolume: DEFAULT_AUDIO_MIXER.metronomeVolume,
       roomAmbience: DEFAULT_AUDIO_MIXER.roomAmbience,
@@ -245,7 +245,6 @@ export function hydrateLocalStore(): LocalStoreState {
     getDrumAudioEngine().hydrateMixer({
       soundKit: cachedState.preferences.soundKit,
       userHitsVolume: cachedState.preferences.userHitsVolume,
-      muteMidiLocalHits: cachedState.preferences.muteMidiLocalHits,
       guideVolume: cachedState.preferences.guideVolume,
       metronomeVolume: cachedState.preferences.metronomeVolume,
       roomAmbience: cachedState.preferences.roomAmbience,
@@ -307,7 +306,6 @@ export function updatePreferences(patch: Partial<UserPreferences>): void {
   if (
     patch.soundKit !== undefined ||
     patch.userHitsVolume !== undefined ||
-    patch.muteMidiLocalHits !== undefined ||
     patch.guideVolume !== undefined ||
     patch.metronomeVolume !== undefined ||
     patch.roomAmbience !== undefined
@@ -315,7 +313,6 @@ export function updatePreferences(patch: Partial<UserPreferences>): void {
     getDrumAudioEngine().hydrateMixer({
       soundKit: nextPrefs.soundKit,
       userHitsVolume: nextPrefs.userHitsVolume,
-      muteMidiLocalHits: nextPrefs.muteMidiLocalHits,
       guideVolume: nextPrefs.guideVolume,
       metronomeVolume: nextPrefs.metronomeVolume,
       roomAmbience: nextPrefs.roomAmbience,

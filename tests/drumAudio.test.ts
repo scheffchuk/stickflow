@@ -5,12 +5,11 @@ import {
   ACOUSTIC_SAMPLE_MANIFEST,
   CLICK_SAMPLE_URLS,
   clampAudioMixerConfig,
+  computeHiHatChokeStartGain,
   DEFAULT_AUDIO_MIXER,
-  DRUM_PAN_POSITIONS,
-  DRUM_PIECE_TO_GM_NOTE,
-  DRUM_ROOM_SENDS,
   findTransientStartSample,
   nextRoundRobinIndex,
+  resolveGuideMidiOut,
   resolveHiHatSampleVoice,
   SAMPLE_LOAD_ORDER,
   selectVelocityLayer,
@@ -27,12 +26,10 @@ describe("Drum Audio Domain Logic", () => {
       guideVolume: -0.4,
       metronomeVolume: Number.NaN,
       roomAmbience: 0.456,
-      muteMidiLocalHits: true,
     });
     expect(clamped).toEqual({
       soundKit: "acoustic-studio",
       userHitsVolume: 1,
-      muteMidiLocalHits: true,
       guideVolume: 0,
       metronomeVolume: DEFAULT_AUDIO_MIXER.metronomeVolume,
       roomAmbience: 0.46,
@@ -80,6 +77,30 @@ describe("Drum Audio Domain Logic", () => {
     expect(resolveHiHatSampleVoice("hihat-closed", 10, 72)).toBe("hihat-open");
   });
 
+  it("computes hi-hat choke start gain accurately for scheduled hits, tight-studio decay, and future open hats", () => {
+    const standardOpenHat = {
+      startSec: 1.5,
+      level: 0.55,
+      tightHoldSec: null,
+      tightEndSec: null,
+    };
+    expect(computeHiHatChokeStartGain(standardOpenHat, 1.2)).toBeNull();
+    expect(computeHiHatChokeStartGain(standardOpenHat, 1.8)).toBeCloseTo(0.55, 6);
+
+    const tightOpenHat = {
+      startSec: 1.0,
+      level: 0.6,
+      tightHoldSec: 1.35,
+      tightEndSec: 1.65,
+    };
+    expect(computeHiHatChokeStartGain(tightOpenHat, 1.2)).toBeCloseTo(0.6, 6);
+    const midDecay = computeHiHatChokeStartGain(tightOpenHat, 1.5);
+    expect(midDecay).not.toBeNull();
+    expect(midDecay ?? 1).toBeGreaterThan(0.001);
+    expect(midDecay ?? 1).toBeLessThan(0.6);
+    expect(computeHiHatChokeStartGain(tightOpenHat, 1.7)).toBeCloseTo(0.001, 6);
+  });
+
   it("finds transient start offset to trim MP3 priming silence while preserving attack pre-roll", () => {
     const sr = 44100;
     const ch = new Float32Array(sr * 0.1);
@@ -94,18 +115,21 @@ describe("Drum Audio Domain Logic", () => {
     expect(findTransientStartSample([silent], sr)).toBe(0);
   });
 
-  it("covers every DrumPiece in pan, room send, GM MIDI out, and on-disk acoustic sample manifest", () => {
+  it("maps every DrumPiece to exact GM MIDI Out notes and verifies all on-disk acoustic samples", () => {
     const pieces = Object.keys(DRUM_PIECES) as DrumPiece[];
     const publicDir = path.resolve(process.cwd(), "public");
 
     for (const piece of pieces) {
-      expect(DRUM_PAN_POSITIONS[piece]).toBeGreaterThanOrEqual(-1);
-      expect(DRUM_PAN_POSITIONS[piece]).toBeLessThanOrEqual(1);
-      expect(DRUM_ROOM_SENDS[piece]).toBeGreaterThanOrEqual(0);
-      expect(DRUM_ROOM_SENDS[piece]).toBeLessThanOrEqual(1);
-      expect(DRUM_PIECE_TO_GM_NOTE[piece]).toBeGreaterThanOrEqual(35);
-      expect(DRUM_PIECE_TO_GM_NOTE[piece]).toBeLessThanOrEqual(59);
       expect(SAMPLE_LOAD_ORDER).toContain(piece);
+      if (piece === "snare-ghost") {
+        expect(resolveGuideMidiOut(piece, 88)).toEqual({ note: 38, velocity: 48 });
+        expect(resolveGuideMidiOut(piece, 36)).toEqual({ note: 38, velocity: 36 });
+      } else {
+        expect(resolveGuideMidiOut(piece, 100)).toEqual({
+          note: DRUM_PIECES[piece].gmMidiNotes[0],
+          velocity: 100,
+        });
+      }
     }
 
     for (const voice of SAMPLE_LOAD_ORDER) {

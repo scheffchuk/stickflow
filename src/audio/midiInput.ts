@@ -1,4 +1,4 @@
-import { DRUM_PIECE_TO_GM_NOTE } from "@/domain/drumAudio";
+import { resolveGuideMidiOut } from "@/domain/drumAudio";
 import {
   clampMidiHygieneConfig,
   createMidiHygieneState,
@@ -105,15 +105,14 @@ export class MidiInputManager {
   sendDrumNote(piece: DrumPiece, velocity: number, delayMs = 0): void {
     if (!this.access || !this.selectedOutputId) return;
     const output = this.access.outputs.get(this.selectedOutputId);
-    if (!output) return;
-    const note = DRUM_PIECE_TO_GM_NOTE[piece];
-    const vel = Math.max(1, Math.min(127, Math.round(velocity)));
+    if (!output || output.state !== "connected") return;
+    const { note, velocity: vel } = resolveGuideMidiOut(piece, velocity);
     const startAt = performance.now() + Math.max(0, delayMs);
     try {
       output.send([0x99, note, vel], startAt);
       output.send([0x89, note, 0], startAt + 60);
     } catch {
-      this.selectedOutputId = null;
+      return;
     }
   }
 

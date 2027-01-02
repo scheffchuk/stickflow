@@ -7,7 +7,6 @@ export type SampleVoiceId = DrumPiece | "hihat-semi";
 export interface AudioMixerConfig {
   soundKit: SoundKitPreset;
   userHitsVolume: number;
-  muteMidiLocalHits: boolean;
   guideVolume: number;
   metronomeVolume: number;
   roomAmbience: number;
@@ -16,7 +15,6 @@ export interface AudioMixerConfig {
 export const DEFAULT_AUDIO_MIXER: AudioMixerConfig = {
   soundKit: "acoustic-studio",
   userHitsVolume: 1,
-  muteMidiLocalHits: false,
   guideVolume: 0.85,
   metronomeVolume: 0.8,
   roomAmbience: 0.25,
@@ -40,7 +38,6 @@ export function clampAudioMixerConfig(
   return {
     soundKit: nextKit,
     userHitsVolume: clampUnit(patch.userHitsVolume ?? base.userHitsVolume, base.userHitsVolume),
-    muteMidiLocalHits: patch.muteMidiLocalHits ?? base.muteMidiLocalHits,
     guideVolume: clampUnit(patch.guideVolume ?? base.guideVolume, base.guideVolume),
     metronomeVolume: clampUnit(patch.metronomeVolume ?? base.metronomeVolume, base.metronomeVolume),
     roomAmbience: clampUnit(patch.roomAmbience ?? base.roomAmbience, base.roomAmbience),
@@ -94,7 +91,7 @@ export function velocityToFilterCutoffHz(velocity: number, kit: SoundKitPreset):
 export function nextRoundRobinIndex(
   poolLength: number,
   lastIndex: number | undefined,
-  randomUnit = Math.random(),
+  randomUnit: number,
 ): number {
   if (poolLength <= 1) return 0;
   const normalized = Number.isFinite(randomUnit)
@@ -178,7 +175,34 @@ export const DRUM_ROOM_SENDS: Record<SampleVoiceId, number> = {
   "ride-bell": 0.58,
 };
 
-export const DRUM_PIECE_TO_GM_NOTE: Record<DrumPiece, number> = {
+export interface ScheduledOpenHatEnvelope {
+  startSec: number;
+  level: number;
+  tightHoldSec: number | null;
+  tightEndSec: number | null;
+}
+
+export function computeHiHatChokeStartGain(
+  voice: ScheduledOpenHatEnvelope,
+  chokeWhenSec: number,
+): number | null {
+  if (chokeWhenSec < voice.startSec) return null;
+  const level = Math.max(0.001, voice.level);
+  if (
+    voice.tightHoldSec !== null &&
+    voice.tightEndSec !== null &&
+    voice.tightEndSec > voice.tightHoldSec &&
+    chokeWhenSec > voice.tightHoldSec
+  ) {
+    if (chokeWhenSec >= voice.tightEndSec) return 0.001;
+    const progress =
+      (chokeWhenSec - voice.tightHoldSec) / (voice.tightEndSec - voice.tightHoldSec);
+    return Math.max(0.001, level * Math.pow(0.001 / level, progress));
+  }
+  return level;
+}
+
+const DRUM_PIECE_TO_GM_NOTE: Record<DrumPiece, number> = {
   kick: 36,
   snare: 38,
   "snare-ghost": 38,
@@ -193,6 +217,18 @@ export const DRUM_PIECE_TO_GM_NOTE: Record<DrumPiece, number> = {
   ride: 51,
   "ride-bell": 53,
 };
+
+export function resolveGuideMidiOut(
+  piece: DrumPiece,
+  velocity: number,
+): { note: number; velocity: number } {
+  const clamped = Math.max(1, Math.min(127, Math.round(velocity)));
+  const resolvedVel = piece === "snare-ghost" ? Math.min(48, clamped) : clamped;
+  return {
+    note: DRUM_PIECE_TO_GM_NOTE[piece],
+    velocity: resolvedVel,
+  };
+}
 
 export type VoiceSampleUrls = Partial<Record<VelocityLayer, readonly string[]>>;
 

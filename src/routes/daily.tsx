@@ -1,18 +1,34 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Check, CheckCircle2, Copy, Play, Share2, Trophy } from "lucide-react";
+import { Check, Copy, Play, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { NotationPreview } from "@/components/NotationStage";
-import { SectionBanner } from "@/components/SectionArt";
-import { StudioButton, StudioSwitch } from "@/components/ui/primitives";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { useResolvedTheme } from "@/components/theme-provider";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   buildDailyChallengeScore,
   generateSightReadingScore,
   getDailyChallengeSpec,
   type RhythmLevel,
 } from "@/domain/generators";
-import type { ScoreMode } from "@/domain/score";
+import type { InputLane, ScoreMode } from "@/domain/score";
 import { isConvexConfigured } from "@/lib/auth";
 import { fetchDailyLeaderboardFromConvex, syncGuestAndPullCloud } from "@/lib/convexSync";
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import {
   updatePreferences,
   useStickFlowStore,
@@ -32,6 +48,12 @@ function parseBoundedInt(raw: unknown, min: number, max: number, fallback: numbe
   const n = Number(raw);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function formatInputLane(lane: InputLane): string {
+  if (lane === "midi") return "MIDI";
+  if (lane === "mic") return "Mic";
+  return "Keyboard";
 }
 
 export const Route = createFileRoute("/daily")({
@@ -56,7 +78,9 @@ export const Route = createFileRoute("/daily")({
 
 function DailyChallengePage() {
   const store = useStickFlowStore();
+  const resolvedTheme = useResolvedTheme();
   const navigate = useNavigate();
+  const shape = useShape();
   const today = useTodayYmd();
   const [copied, setCopied] = useState(false);
   const [cloudBoard, setCloudBoard] = useState<LocalDailyEntry[]>([]);
@@ -94,7 +118,7 @@ function DailyChallengePage() {
           timeSignature: { beats: 4, beatValue: 4 },
           includeRests: true,
         }),
-        title: `Friend Challenge · Level ${level}`,
+        title: `Friend challenge (Level ${level})`,
       };
     }
     return buildDailyChallengeScore(today);
@@ -150,126 +174,154 @@ function DailyChallengePage() {
   };
 
   return (
-    <div className="space-y-6">
-      <SectionBanner
-        tone="daily"
-        title={isShared ? "Friend Challenge" : "Daily Challenge"}
-        subtitle={`${today} · Same 8-bar rhythmic passage for every drummer today.`}
+    <PageContainer>
+      <PageHeader
+        title={isShared ? "Friend challenge" : "Daily challenge"}
+        actions={
+          <>
+            <Tooltip content="Copy a link so a friend can play this exact passage" side="bottom">
+              <Button
+                variant="secondary"
+                leadingIcon={copied ? Check : Share2}
+                trailingIcon={copied ? undefined : Copy}
+                onClick={() => void copyShareLink()}
+              >
+                {copied ? "Link copied" : "Copy link"}
+              </Button>
+            </Tooltip>
+            <Button variant="primary" leadingIcon={Play} onClick={launchPlay}>
+              Play challenge
+            </Button>
+          </>
+        }
       />
 
-      <div className="max-w-5xl mx-auto px-4 md:px-10 space-y-6">
-        {/* Glisso-style Featured Daily Challenge Card with Spacious 2-Bar Live Notation Preview */}
-        <section className="sf-card overflow-hidden">
-          <div className="px-5 py-5" style={{ backgroundColor: "var(--sf-card-crimson)" }}>
-            <NotationPreview score={score} maxBars={2} inkColorOverride="#ffe4e6" />
+      <section className={cn("overflow-hidden border border-border bg-surface-3", shape.container)}>
+        <div className="px-5 py-5">
+          <NotationPreview score={score} maxBars={2} theme={resolvedTheme} />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/60 px-5 py-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className={cn(typeClass("body"), "text-foreground")}>
+              {score.mode === "kit" ? "Drum kit" : "Snare"}
+            </span>
+            <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
+              {score.bars} bars
+            </span>
+            <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
+              {score.bpm} BPM
+            </span>
+            <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
+              {score.timeSignature.beats}/{score.timeSignature.beatValue}
+            </span>
+            {!isShared ? (
+              <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
+                {today}
+              </span>
+            ) : null}
           </div>
 
-          <div className="p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-extrabold text-[var(--sf-text)]">{score.title}</h2>
-                {!isShared && completedToday ? (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold"
-                    style={{
-                      backgroundColor: "var(--sf-perfect-soft)",
-                      color: "var(--sf-perfect)",
-                    }}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Played today
-                  </span>
-                ) : null}
-              </div>
-              <p className="text-sm font-semibold text-[var(--sf-muted)]">
-                {score.mode === "kit" ? "Full Drum Kit" : "Snare / Practice Pad"} · {score.bars} bars
-                · {score.bpm} BPM
-              </p>
-            </div>
+          {!isShared && completedToday ? (
+            <Badge color="emerald" variant="solid" size="compact">
+              <span className="inline-flex items-center gap-1">
+                <Check size={12} strokeWidth={2} className="shrink-0" />
+                Completed
+              </span>
+            </Badge>
+          ) : null}
+        </div>
+      </section>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <StudioButton variant="primary" size="lg" onClick={launchPlay}>
-                <Play className="h-4 w-4 fill-current" />
-                Play Challenge
-              </StudioButton>
-              <StudioButton variant="secondary" size="md" onClick={() => void copyShareLink()}>
-                {copied ? (
-                  <Check className="h-4 w-4" style={{ color: "var(--sf-perfect)" }} />
-                ) : (
-                  <Share2 className="h-4 w-4" />
-                )}
-                {copied ? "Copied!" : "Challenge a Friend"}
-                {!copied ? <Copy className="h-3.5 w-3.5 opacity-60" /> : null}
-              </StudioButton>
-            </div>
-          </div>
-        </section>
-
-        {/* Clean Opt-In Daily Leaderboard */}
-        <section className="sf-card p-5 md:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2
+            className={cn(typeClass("title"), "text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            Leaderboard
+          </h2>
+          <Tooltip
+            content="Opt-in only. Shares your display name, score, tempo, and input type."
+            side="left"
+          >
             <div>
-              <h2 className="text-lg font-extrabold text-[var(--sf-text)] flex items-center gap-2">
-                <Trophy className="h-5 w-5" style={{ color: "var(--sf-accent-text)" }} />
-                Daily Leaderboard
-              </h2>
-              <p className="text-xs font-semibold text-[var(--sf-muted)] mt-0.5">
-                Opt-in only — displays your alias, score, and input lane.
-              </p>
+              <Switch
+                label="Post my score"
+                checked={store.preferences.leaderboardOptIn}
+                onToggle={() => {
+                  updatePreferences({ leaderboardOptIn: !store.preferences.leaderboardOptIn });
+                  void syncGuestAndPullCloud().catch(() => undefined);
+                }}
+              />
             </div>
-            <StudioSwitch
-              label="Post my score"
-              checked={store.preferences.leaderboardOptIn}
-              onCheckedChange={(v) => {
-                updatePreferences({ leaderboardOptIn: v });
-                void syncGuestAndPullCloud().catch(() => undefined);
-              }}
-            />
-          </div>
+          </Tooltip>
+        </div>
 
-          {todaysBoard.length === 0 ? (
-            <div className="sf-card-subtle py-8 px-4 text-center text-sm font-semibold text-[var(--sf-muted)]">
-              Turn on &ldquo;Post my score&rdquo; above and complete today&apos;s challenge to appear
-              on the leaderboard.
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--sf-border-subtle)]">
+        {todaysBoard.length > 0 ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-14">Rank</TableHead>
+                <TableHead>Drummer</TableHead>
+                <TableHead>Input</TableHead>
+                <TableHead>
+                  <span className="block text-right">Tempo</span>
+                </TableHead>
+                <TableHead>
+                  <span className="block text-right">Accuracy</span>
+                </TableHead>
+                <TableHead>
+                  <span className="block text-right">Grade</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {todaysBoard.map((entry, idx) => (
-                <div
+                <TableRow
                   key={`${entry.dateKey}-${entry.displayName}-${entry.inputLane}`}
-                  className="flex items-center justify-between py-3 text-sm"
+                  index={idx}
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="w-7 font-mono text-xs font-extrabold text-[var(--sf-muted)]">
-                      #{idx + 1}
-                    </span>
-                    <span className="font-extrabold text-[var(--sf-text)]">
-                      {entry.displayName}
-                    </span>
-                    <span className="text-xs font-mono font-bold uppercase px-2 py-0.5 rounded-md bg-[var(--sf-surface-2)] text-[var(--sf-muted)]">
-                      {entry.inputLane}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3 font-mono text-xs">
-                    <span className="text-[var(--sf-muted)] font-bold">{entry.bpm} BPM</span>
-                    <span className="font-extrabold" style={{ color: "var(--sf-perfect)" }}>
+                  <TableCell>
+                    <span className="tabular-nums text-muted-foreground">{idx + 1}</span>
+                  </TableCell>
+                  <TableCell>
+                    <span className="text-foreground">{entry.displayName}</span>
+                  </TableCell>
+                  <TableCell>
+                    <span className="text-muted-foreground">{formatInputLane(entry.inputLane)}</span>
+                  </TableCell>
+                  <TableCell>
+                    <span className="block text-right tabular-nums">{entry.bpm} BPM</span>
+                  </TableCell>
+                  <TableCell>
+                    <span
+                      className="block text-right tabular-nums"
+                      style={{ color: "var(--fluid-accent)" }}
+                    >
                       {entry.accuracy}%
                     </span>
-                    <span
-                      className="rounded-md px-2 py-0.5 font-extrabold"
-                      style={{
-                        backgroundColor: "var(--sf-accent-soft)",
-                        color: "var(--sf-accent-text)",
-                      }}
-                    >
+                  </TableCell>
+                  <TableCell>
+                    <span className="block text-right tabular-nums text-foreground">
                       {entry.grade === "TRY_AGAIN" ? "—" : entry.grade}
                     </span>
-                  </div>
-                </div>
+                  </TableCell>
+                </TableRow>
               ))}
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
+            </TableBody>
+          </Table>
+        ) : store.preferences.leaderboardOptIn ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-border px-4 py-4">
+            <span className={cn(typeClass("body"), "text-muted-foreground")}>
+              No scores posted yet today.
+            </span>
+            <Button variant="secondary" size="compact" onClick={launchPlay}>
+              Play challenge
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    </PageContainer>
   );
 }

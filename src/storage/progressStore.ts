@@ -27,9 +27,11 @@ export interface LocalDailyEntry {
   inputLane: InputLane;
 }
 
+export type ThemePreference = "system" | "dark" | "light";
+
 export interface UserPreferences {
   displayName: string;
-  theme: "dark" | "light";
+  theme: ThemePreference;
   timingPreset: TimingPreset;
   latencyOffsetMs: number;
   midiPreset: MidiPresetId;
@@ -97,7 +99,7 @@ function createInitialState(): LocalStoreState {
     },
     preferences: {
       displayName: "Guest Drummer",
-      theme: "light",
+      theme: "system",
       timingPreset: "normal",
       latencyOffsetMs: 0,
       midiPreset: "gm",
@@ -125,14 +127,31 @@ function notify(): void {
   for (const l of listeners) l();
 }
 
+export function resolveEffectiveTheme(pref: ThemePreference): "light" | "dark" {
+  if (pref === "dark" || pref === "light") return pref;
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
+  return "light";
+}
+
+export function applyThemeToDocument(pref: ThemePreference): void {
+  if (typeof document === "undefined") return;
+  const resolved = resolveEffectiveTheme(pref);
+  const root = document.documentElement;
+  root.classList.toggle("dark", resolved === "dark");
+  root.dataset.theme = resolved;
+  root.style.colorScheme = resolved;
+}
+
 function persist(state: LocalStoreState): void {
   cachedState = state;
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      document.documentElement.dataset.theme = state.preferences.theme;
+      applyThemeToDocument(state.preferences.theme);
     } catch {
-      document.documentElement.dataset.theme = state.preferences.theme;
+      applyThemeToDocument(state.preferences.theme);
     }
   }
   notify();
@@ -165,7 +184,7 @@ export function hydrateLocalStore(): LocalStoreState {
           : [],
       };
     }
-    document.documentElement.dataset.theme = cachedState.preferences.theme;
+    applyThemeToDocument(cachedState.preferences.theme);
     getMidiInputManager().hydrateMappings(
       cachedState.preferences.midiPreset,
       cachedState.preferences.customMidiMap,
@@ -576,7 +595,7 @@ export function buildConvexGuestSyncPayload(state: LocalStoreState) {
     leaderboardOptIn: state.preferences.leaderboardOptIn,
     latencyOffsetMs: state.preferences.latencyOffsetMs,
     timingPreset: state.preferences.timingPreset,
-    theme: state.preferences.theme,
+    theme: resolveEffectiveTheme(state.preferences.theme),
     lessons: Object.entries(state.progress.lessonProgress).map(([lessonId, rec]) => ({
       lessonId,
       bestAccuracy: rec.bestAccuracy,

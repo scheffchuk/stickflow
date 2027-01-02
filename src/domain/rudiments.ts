@@ -670,7 +670,7 @@ export function buildRudimentScore(rudiment: RudimentDefinition, bpm?: number): 
   return {
     id: `rudiment-${rudiment.id}`,
     title: `#${rudiment.number} ${rudiment.name}`,
-    subtitle: `${rudiment.family.toUpperCase()} · ${rudiment.stickingSummary}`,
+    subtitle: `${rudiment.family.charAt(0).toUpperCase()}${rudiment.family.slice(1)} (${rudiment.stickingSummary.replaceAll(" | ", "  ")})`,
     mode: "snare",
     timeSignature: { beats: 4, beatValue: 4 },
     bars,

@@ -1,15 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Cable, Download, Sliders, Timer } from "lucide-react";
+import { Download, Info } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { getMidiInputManager, type MidiDeviceInfo } from "@/audio/midiInput";
-import { SectionBanner } from "@/components/SectionArt";
-import {
-  StudioButton,
-  StudioSegmented,
-  StudioSlider,
-  StudioSwitch,
-} from "@/components/ui/primitives";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsItem } from "@/components/ui/tabs";
+import { Tooltip } from "@/components/ui/tooltip";
 import { TIMING_WINDOWS_MS, type TimingPreset } from "@/domain/grader";
 import {
   DRUM_PIECES,
@@ -18,10 +20,15 @@ import {
   type MidiPresetId,
 } from "@/domain/score";
 import { syncGuestAndPullCloud } from "@/lib/convexSync";
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import {
   updateDailyGoal,
   updatePreferences,
   useStickFlowStore,
+  type ThemePreference,
   type UserPreferences,
 } from "@/storage/progressStore";
 
@@ -32,17 +39,40 @@ export const Route = createFileRoute("/settings")({
 const LEARNABLE_PIECES: readonly DrumPiece[] = [
   "kick",
   "snare",
+  "hihat-closed",
+  "ride",
   "snare-ghost",
   "snare-rimshot",
-  "hihat-closed",
   "hihat-open",
   "hihat-pedal",
   "tom-high",
   "tom-mid",
   "tom-floor",
   "crash",
-  "ride",
   "ride-bell",
+];
+
+const INITIAL_PADS_SHOWN = 4;
+
+const TIMING_OPTIONS: readonly { value: TimingPreset; label: string }[] = [
+  { value: "strict", label: "Strict" },
+  { value: "normal", label: "Normal" },
+  { value: "lenient", label: "Lenient" },
+];
+
+const GOAL_OPTIONS = [5, 10, 15, 30] as const;
+
+const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+const MIDI_PRESET_OPTIONS: readonly { value: MidiPresetId; label: string }[] = [
+  { value: "gm", label: "General MIDI" },
+  { value: "roland", label: "Roland" },
+  { value: "yamaha", label: "Yamaha" },
+  { value: "alesis", label: "Alesis" },
 ];
 
 function formatLatency(ms: number): string {
@@ -50,6 +80,7 @@ function formatLatency(ms: number): string {
 }
 
 function LatencyCalibrationSection({ latencyOffsetMs }: { latencyOffsetMs: number }) {
+  const shape = useShape();
   const [calibrating, setCalibrating] = useState(false);
   const [calibDeltas, setCalibDeltas] = useState<number[]>([]);
   const calibBeatsRef = useRef<number[]>([]);
@@ -119,56 +150,69 @@ function LatencyCalibrationSection({ latencyOffsetMs }: { latencyOffsetMs: numbe
   }, [calibrating]);
 
   return (
-    <section className="sf-card p-5 md:p-6 space-y-4">
+    <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-extrabold text-[var(--sf-text)] flex items-center gap-2">
-            <Timer className="h-5 w-5" style={{ color: "var(--sf-accent-text)" }} />
-            Audio Latency Calibration
+        <div className="flex items-center gap-2">
+          <h2
+            className={cn(typeClass("title"), "text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            Audio latency
           </h2>
-          <p className="text-sm font-medium text-[var(--sf-muted)] mt-0.5">
-            Bluetooth headphones add 100–250ms of output delay. Tap along with 8 clicks to measure
-            your exact offset.
-          </p>
+          <Tooltip
+            content="Bluetooth headphones add 100 to 250 ms of delay. Tap along with 8 clicks to measure your exact offset."
+            side="top"
+          >
+            <Button variant="ghost" size="icon-compact" aria-label="About audio latency">
+              <Info />
+            </Button>
+          </Tooltip>
         </div>
-        <StudioButton
-          variant="primary"
-          size="md"
-          onClick={calibrating ? stopCalibration : startCalibration}
-        >
-          {calibrating ? "Stop Calibration" : "Calibrate Now"}
-        </StudioButton>
+        <Button variant="primary" onClick={calibrating ? stopCalibration : startCalibration}>
+          {calibrating ? "Stop calibration" : "Calibrate latency"}
+        </Button>
       </div>
 
-      <StudioSlider
-        label="Manual Latency Offset"
+      <Slider
+        label="Latency offset"
         value={latencyOffsetMs}
         min={-250}
         max={400}
         step={5}
-        valueLabel={formatLatency(latencyOffsetMs)}
-        onChange={(v) => updatePreferences({ latencyOffsetMs: v })}
+        formatValue={formatLatency}
+        onChange={(next) => {
+          if (typeof next === "number") updatePreferences({ latencyOffsetMs: next });
+        }}
       />
 
       {calibrating || calibSuggestedMs !== null ? (
-        <div className="sf-card-subtle p-4 space-y-3 text-center">
-          <p className="text-sm font-semibold text-[var(--sf-muted)]">
-            {calibrating
-              ? "Tap Space / F / J or click below right on each click (8 beats)..."
-              : `Measured ${calibDeltas.length} taps. Suggested offset: ${calibSuggestedMs ?? 0}ms`}
+        <div
+          className={cn(
+            "flex flex-col items-center gap-3 bg-hover p-4 text-center",
+            shape.container,
+          )}
+        >
+          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+            {calibrating ? (
+              <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                Tap on each click with <Kbd>Space</Kbd> <Kbd>F</Kbd> <Kbd>J</Kbd>
+              </span>
+            ) : (
+              `Measured ${calibDeltas.length} taps. Suggested offset: ${formatLatency(calibSuggestedMs ?? 0)}`
+            )}
           </p>
           {calibrating ? (
-            <StudioButton variant="primary" onClick={registerCalibrationTap}>
-              Tap on Click ({calibDeltas.length}/8)
-            </StudioButton>
+            <Button variant="secondary" onClick={registerCalibrationTap}>
+              Tap on click ({calibDeltas.length}/8)
+            </Button>
           ) : calibSuggestedMs !== null ? (
-            <StudioButton
-              variant="primary"
-              size="sm"
+            <Button
+              variant="secondary"
+              size="compact"
               onClick={() => updatePreferences({ latencyOffsetMs: calibSuggestedMs })}
             >
-              Apply {formatLatency(calibSuggestedMs)} Offset
-            </StudioButton>
+              Apply {formatLatency(calibSuggestedMs)}
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -184,85 +228,101 @@ function PreferencesSection({
   dailyGoalMinutes: number;
 }) {
   return (
-    <section className="sf-card p-5 md:p-6 space-y-5">
-      <h2 className="text-lg font-extrabold text-[var(--sf-text)] flex items-center gap-2">
-        <Sliders className="h-5 w-5" style={{ color: "var(--sf-accent-text)" }} />
-        Practice Preferences &amp; Appearance
+    <section className="flex flex-col gap-5 border-t border-border/60 pt-8">
+      <h2
+        className={cn(typeClass("title"), "text-foreground")}
+        style={{ fontVariationSettings: fontWeights.semibold }}
+      >
+        Preferences
       </h2>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="space-y-2">
-          <div className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)]">
-            Timing Strictness
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              Timing strictness
+            </span>
+            <Tooltip
+              content={`Strict ±${TIMING_WINDOWS_MS.strict.perfect}ms, Normal ±${TIMING_WINDOWS_MS.normal.perfect}ms, Lenient ±${TIMING_WINDOWS_MS.lenient.perfect}ms`}
+              side="top"
+            >
+              <Button variant="ghost" size="icon-compact" aria-label="Timing window sizes">
+                <Info />
+              </Button>
+            </Tooltip>
           </div>
-          <StudioSegmented<TimingPreset>
-            ariaLabel="Timing strictness"
-            value={prefs.timingPreset}
-            onValueChange={(v) => updatePreferences({ timingPreset: v })}
-            options={[
-              { value: "strict", label: `Strict ±${TIMING_WINDOWS_MS.strict.perfect}ms` },
-              { value: "normal", label: `Normal ±${TIMING_WINDOWS_MS.normal.perfect}ms` },
-              { value: "lenient", label: `Lenient ±${TIMING_WINDOWS_MS.lenient.perfect}ms` },
-            ]}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <div className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)]">
-            Daily Practice Goal
-          </div>
-          <StudioSegmented
-            ariaLabel="Daily practice goal"
-            value={String(dailyGoalMinutes)}
-            onValueChange={(v) => updateDailyGoal(Number(v) as 5 | 10 | 15 | 30)}
-            options={[
-              { value: "5", label: "5 min" },
-              { value: "10", label: "10 min" },
-              { value: "15", label: "15 min" },
-              { value: "30", label: "30 min" },
-            ]}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <label
-            htmlFor="display-name-input"
-            className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)] block"
+          <Tabs
+            selectedIndex={Math.max(
+              0,
+              TIMING_OPTIONS.findIndex((t) => t.value === prefs.timingPreset),
+            )}
+            onSelect={(idx) =>
+              updatePreferences({ timingPreset: TIMING_OPTIONS[idx]?.value ?? "normal" })
+            }
+            aria-label="Timing strictness"
           >
-            Display Name
-          </label>
-          <input
-            id="display-name-input"
-            type="text"
-            value={prefs.displayName}
-            onChange={(e) => updatePreferences({ displayName: e.target.value })}
-            className="w-full max-w-xs rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2 text-sm font-bold text-[var(--sf-text)]"
+            {TIMING_OPTIONS.map((opt, idx) => (
+              <TabsItem key={opt.value} index={idx} label={opt.label} />
+            ))}
+          </Tabs>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className={cn(typeClass("caption"), "text-muted-foreground")}>Daily goal</span>
+          <Tabs
+            selectedIndex={Math.max(
+              0,
+              GOAL_OPTIONS.indexOf(dailyGoalMinutes as (typeof GOAL_OPTIONS)[number]),
+            )}
+            onSelect={(idx) => updateDailyGoal(GOAL_OPTIONS[idx] ?? 10)}
+            aria-label="Daily practice goal"
+          >
+            {GOAL_OPTIONS.map((m, idx) => (
+              <TabsItem key={m} index={idx} label={`${m} min`} />
+            ))}
+          </Tabs>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <Field>
+            <FieldLabel htmlFor="display-name-input">Display name</FieldLabel>
+            <Input
+              id="display-name-input"
+              type="text"
+              autoComplete="name"
+              value={prefs.displayName}
+              onChange={(e) => updatePreferences({ displayName: e.target.value })}
+            />
+          </Field>
+          <Switch
+            label="Post scores to daily leaderboard"
+            checked={prefs.leaderboardOptIn}
+            onToggle={() => {
+              updatePreferences({ leaderboardOptIn: !prefs.leaderboardOptIn });
+              void syncGuestAndPullCloud().catch(() => undefined);
+            }}
           />
         </div>
 
-        <div className="space-y-3">
-          <div className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)]">
-            Theme
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>Theme</span>
+            <Kbd>D</Kbd>
           </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <StudioSegmented
-              ariaLabel="Visual theme"
-              value={prefs.theme}
-              onValueChange={(v) => updatePreferences({ theme: v })}
-              options={[
-                { value: "light", label: "Light Sheet-Music" },
-                { value: "dark", label: "Dark Studio" },
-              ]}
-            />
-            <StudioSwitch
-              label="Daily Leaderboard"
-              checked={prefs.leaderboardOptIn}
-              onCheckedChange={(v) => {
-                updatePreferences({ leaderboardOptIn: v });
-                void syncGuestAndPullCloud().catch(() => undefined);
-              }}
-            />
-          </div>
+          <Tabs
+            selectedIndex={Math.max(
+              0,
+              THEME_OPTIONS.findIndex((t) => t.value === prefs.theme),
+            )}
+            onSelect={(idx) =>
+              updatePreferences({ theme: THEME_OPTIONS[idx]?.value ?? "system" })
+            }
+            aria-label="Theme"
+          >
+            {THEME_OPTIONS.map((opt, idx) => (
+              <TabsItem key={opt.value} index={idx} label={opt.label} />
+            ))}
+          </Tabs>
         </div>
       </div>
     </section>
@@ -270,12 +330,14 @@ function PreferencesSection({
 }
 
 function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
+  const shape = useShape();
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>(() =>
     getMidiInputManager().getDevices(),
   );
-  const [midiStatus, setMidiStatus] = useState<string>("Not connected");
+  const [midiStatus, setMidiStatus] = useState<string | null>(null);
   const [learningPiece, setLearningPiece] = useState<DrumPiece | null>(null);
   const [learningHand, setLearningHand] = useState<"L" | "R" | null>(null);
+  const [showAllPads, setShowAllPads] = useState(false);
 
   const midiMap = { ...MIDI_PRESETS[prefs.midiPreset].map, ...prefs.customMidiMap };
   const handMap = prefs.midiHandMap;
@@ -291,8 +353,8 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
       setMidiDevices(devices);
       setMidiStatus(
         devices.length > 0
-          ? `Connected (${devices.length} input${devices.length > 1 ? "s" : ""})`
-          : "MIDI ready — plug in USB or Bluetooth e-drums",
+          ? devices.map((d) => d.name).join(", ")
+          : "Ready — connect USB or Bluetooth drums",
       );
     } catch (err) {
       setMidiStatus(err instanceof Error ? err.message : "MIDI unavailable");
@@ -306,7 +368,7 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
       getMidiInputManager().setCustomMapping(noteNumber, piece);
       updatePreferences({ customMidiMap: { ...prefs.customMidiMap, [noteNumber]: piece } });
       setLearningPiece(null);
-      setMidiStatus(`Mapped MIDI note ${noteNumber} → ${DRUM_PIECES[piece].label}`);
+      setMidiStatus(`Mapped note ${noteNumber} to ${DRUM_PIECES[piece].label}`);
     });
   };
 
@@ -317,7 +379,7 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
       getMidiInputManager().setHandMapping(noteNumber, hand);
       updatePreferences({ midiHandMap: { ...prefs.midiHandMap, [noteNumber]: hand } });
       setLearningHand(null);
-      setMidiStatus(`Mapped MIDI note ${noteNumber} → ${hand} Hand Sticking`);
+      setMidiStatus(`Mapped note ${noteNumber} to ${hand === "L" ? "Left" : "Right"} hand`);
     });
   };
 
@@ -327,98 +389,134 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
       .map(([n]) => n)
       .join(", ") || "—";
 
+  const visiblePieces = showAllPads
+    ? LEARNABLE_PIECES
+    : LEARNABLE_PIECES.slice(0, INITIAL_PADS_SHOWN);
+  const hiddenPadsCount = LEARNABLE_PIECES.length - visiblePieces.length;
+
   return (
-    <section className="sf-card p-5 md:p-6 space-y-4">
+    <section className="flex flex-col gap-5 border-t border-border/60 pt-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-extrabold text-[var(--sf-text)] flex items-center gap-2">
-            <Cable className="h-5 w-5" style={{ color: "var(--sf-accent-text)" }} />
-            Electronic Drum Kit (Web MIDI)
+        <div className="flex flex-wrap items-center gap-3">
+          <h2
+            className={cn(typeClass("title"), "text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            MIDI drum kit
           </h2>
-          <p className="text-sm font-medium text-[var(--sf-muted)] mt-0.5">{midiStatus}</p>
+          {midiDevices.length > 0 ? (
+            <span className={cn(typeClass("caption"), "text-foreground")}>
+              {midiDevices.map((d) => d.name).join(", ")}
+            </span>
+          ) : midiStatus ? (
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>{midiStatus}</span>
+          ) : null}
         </div>
-        <StudioButton variant="primary" size="md" onClick={() => void connectMidi()}>
-          Connect MIDI Kit
-        </StudioButton>
+        <Button variant="secondary" onClick={() => void connectMidi()}>
+          Connect MIDI kit
+        </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <StudioSegmented<MidiPresetId>
-          ariaLabel="MIDI kit preset"
-          value={prefs.midiPreset}
-          onValueChange={(preset) => {
-            updatePreferences({ midiPreset: preset, customMidiMap: {} });
-            getMidiInputManager().setPreset(preset);
-          }}
-          options={[
-            { value: "gm", label: "General MIDI" },
-            { value: "roland", label: "Roland V-Drums" },
-            { value: "yamaha", label: "Yamaha DTX" },
-            { value: "alesis", label: "Alesis" },
-          ]}
-        />
-        {midiDevices.length > 0 ? (
-          <span className="text-xs font-mono font-bold" style={{ color: "var(--sf-perfect)" }}>
-            Active: {midiDevices.map((d) => d.name).join(", ")}
+      <Tabs
+        selectedIndex={Math.max(
+          0,
+          MIDI_PRESET_OPTIONS.findIndex((p) => p.value === prefs.midiPreset),
+        )}
+        onSelect={(idx) => {
+          const preset = MIDI_PRESET_OPTIONS[idx]?.value ?? "gm";
+          updatePreferences({ midiPreset: preset, customMidiMap: {} });
+          getMidiInputManager().setPreset(preset);
+        }}
+        aria-label="MIDI preset"
+      >
+        {MIDI_PRESET_OPTIONS.map((opt, idx) => (
+          <TabsItem key={opt.value} index={idx} label={opt.label} />
+        ))}
+      </Tabs>
+
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3 bg-hover p-4",
+          shape.container,
+        )}
+      >
+        <div className="flex flex-col gap-1">
+          <span className={cn(typeClass("subtitle"), "text-foreground")}>
+            Dual-pad sticking
           </span>
-        ) : null}
-      </div>
-
-      <div className="sf-card-subtle p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div>
-          <div className="text-sm font-extrabold text-[var(--sf-text)]">
-            Dual-Pad Sticking Assignment (L / R Rudiments)
-          </div>
-          <div className="font-mono text-xs text-[var(--sf-muted)] mt-0.5">
-            L notes: {handNotes("L")} · R notes: {handNotes("R")}
+          <div className={cn(typeClass("caption"), "flex items-center gap-4 text-muted-foreground")}>
+            <span>
+              Left <code className="font-mono text-foreground">{handNotes("L")}</code>
+            </span>
+            <span>
+              Right <code className="font-mono text-foreground">{handNotes("R")}</code>
+            </span>
           </div>
         </div>
         <div className="flex gap-2">
-          <StudioButton
-            size="sm"
-            variant={learningHand === "L" ? "primary" : "secondary"}
+          <Button
+            size="compact"
+            variant="secondary"
+            active={learningHand === "L"}
             onClick={() => startLearnHand("L")}
           >
-            {learningHand === "L" ? "Hit Left Pad..." : "Learn Left (L)"}
-          </StudioButton>
-          <StudioButton
-            size="sm"
-            variant={learningHand === "R" ? "primary" : "secondary"}
+            {learningHand === "L" ? "Hit left pad..." : "Map left pad"}
+          </Button>
+          <Button
+            size="compact"
+            variant="secondary"
+            active={learningHand === "R"}
             onClick={() => startLearnHand("R")}
           >
-            {learningHand === "R" ? "Hit Right Pad..." : "Learn Right (R)"}
-          </StudioButton>
+            {learningHand === "R" ? "Hit right pad..." : "Map right pad"}
+          </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-        {LEARNABLE_PIECES.map((piece) => {
-          const meta = DRUM_PIECES[piece];
-          const mappedNotes = Object.entries(midiMap)
-            .filter(([, p]) => p === piece)
-            .map(([n]) => n);
-          const learning = learningPiece === piece;
-          return (
-            <div
-              key={piece}
-              className="sf-card-subtle p-3 flex items-center justify-between gap-2 text-xs"
-            >
-              <div className="min-w-0">
-                <div className="font-extrabold text-[var(--sf-text)] truncate">{meta.label}</div>
-                <div className="font-mono text-xs text-[var(--sf-muted)]">
-                  {mappedNotes.join(", ") || "—"}
-                </div>
-              </div>
-              <StudioButton
-                size="sm"
-                variant={learning ? "primary" : "secondary"}
-                onClick={() => startLearn(piece)}
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {visiblePieces.map((piece) => {
+            const meta = DRUM_PIECES[piece];
+            const mappedNotes = Object.entries(midiMap)
+              .filter(([, p]) => p === piece)
+              .map(([n]) => n);
+            const learning = learningPiece === piece;
+            return (
+              <div
+                key={piece}
+                className={cn(
+                  "flex items-center justify-between gap-2 bg-hover p-3",
+                  shape.container,
+                )}
               >
-                {learning ? "Hit..." : "Learn"}
-              </StudioButton>
-            </div>
-          );
-        })}
+                <div className="min-w-0">
+                  <div className={cn(typeClass("caption"), "truncate text-foreground")}>
+                    {meta.label}
+                  </div>
+                  <div className={cn(typeClass("micro"), "font-mono text-muted-foreground")}>
+                    {mappedNotes.join(", ") || "—"}
+                  </div>
+                </div>
+                <Button
+                  size="compact"
+                  variant="tertiary"
+                  active={learning}
+                  onClick={() => startLearn(piece)}
+                >
+                  {learning ? "Hit..." : "Map"}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+
+        {hiddenPadsCount > 0 ? (
+          <div>
+            <Button variant="ghost" size="compact" onClick={() => setShowAllPads(true)}>
+              Show more pads ({hiddenPadsCount})
+            </Button>
+          </div>
+        ) : null}
       </div>
     </section>
   );
@@ -438,33 +536,37 @@ function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <SectionBanner
-        tone="settings"
-        title="Settings"
-        subtitle="Calibrate audio latency, choose your theme and strictness, and map your electronic drum kit."
+    <PageContainer>
+      <PageHeader title="Settings" />
+
+      <LatencyCalibrationSection latencyOffsetMs={store.preferences.latencyOffsetMs} />
+      <PreferencesSection
+        prefs={store.preferences}
+        dailyGoalMinutes={store.progress.streak.dailyGoalMinutes}
       />
+      <MidiConfigSection prefs={store.preferences} />
 
-      <div className="max-w-5xl mx-auto px-4 md:px-10 space-y-6">
-        <LatencyCalibrationSection latencyOffsetMs={store.preferences.latencyOffsetMs} />
-        <PreferencesSection
-          prefs={store.preferences}
-          dailyGoalMinutes={store.progress.streak.dailyGoalMinutes}
-        />
-        <MidiConfigSection prefs={store.preferences} />
-
-        <section className="sf-card p-5 md:p-6 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-extrabold text-[var(--sf-text)]">Local Data Export</h2>
-            <p className="text-sm font-medium text-[var(--sf-muted)]">
-              Download a JSON backup of your progress, streaks, medals, and custom grooves.
-            </p>
-          </div>
-          <StudioButton variant="secondary" size="md" onClick={exportBackup}>
-            <Download className="h-4 w-4" /> Export Backup
-          </StudioButton>
-        </section>
-      </div>
-    </div>
+      <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-8">
+        <div className="flex items-center gap-2">
+          <h2
+            className={cn(typeClass("title"), "text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            Backup
+          </h2>
+          <Tooltip
+            content="Downloads a JSON file with your progress, streaks, medals, and saved grooves."
+            side="top"
+          >
+            <Button variant="ghost" size="icon-compact" aria-label="About backup">
+              <Info />
+            </Button>
+          </Tooltip>
+        </div>
+        <Button variant="secondary" leadingIcon={Download} onClick={exportBackup}>
+          Download backup
+        </Button>
+      </section>
+    </PageContainer>
   );
 }

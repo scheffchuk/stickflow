@@ -3,9 +3,9 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Flame,
   Gauge,
   Headphones,
+  Info,
   Mic,
   MicOff,
   Minus,
@@ -29,13 +29,26 @@ import {
   type LiveFeedbackBanner,
   type NotationStageHandle,
 } from "@/components/NotationStage";
+import { useResolvedTheme } from "@/components/theme-provider";
+import { Badge } from "@/components/ui/badge";
+import { Banner, BannerAction, BannerActions, BannerDescription } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
 import {
-  StudioButton,
-  StudioDialog,
-  StudioSegmented,
-  StudioSlider,
-  StudioSwitch,
-} from "@/components/ui/primitives";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
+import { NumberField } from "@/components/ui/number-field";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsItem } from "@/components/ui/tabs";
+import { Tooltip, TooltipGroup } from "@/components/ui/tooltip";
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import {
   advanceSpeedTrainer,
   classifySingleHit,
@@ -199,6 +212,59 @@ function dispatchPracticeKey(
   ctx.onHit(mappedPiece, 104, hand);
 }
 
+const TIMING_OPTIONS: readonly { value: TimingPreset; label: string }[] = [
+  { value: "strict", label: "Strict" },
+  { value: "normal", label: "Normal" },
+  { value: "lenient", label: "Lenient" },
+];
+
+function formatInputLane(lane: InputLane): string {
+  switch (lane) {
+    case "midi":
+      return "MIDI";
+    case "mic":
+      return "Mic";
+    case "keys":
+      return "Keyboard";
+  }
+}
+
+function StageIdlePrompt({ mode }: { mode: DrumScore["mode"] }) {
+  if (mode === "snare") {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Space</Kbd> Start
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>D</Kbd>
+          <Kbd>F</Kbd> Left
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>J</Kbd>
+          <Kbd>K</Kbd> Right
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+      <span className="inline-flex items-center gap-1.5">
+        <Kbd>Enter</Kbd> Start
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <Kbd>Space</Kbd> Kick
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <Kbd>F</Kbd> Snare
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <Kbd>J</Kbd> Hi-hat
+      </span>
+    </div>
+  );
+}
+
 function StageTopBar({
   title,
   subtitle,
@@ -226,101 +292,132 @@ function StageTopBar({
   onOpenCustomize: () => void;
   onToggleMetronome: () => void;
 }) {
+  const shape = useShape();
   return (
-    <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-4 md:px-7 py-3 bg-[var(--sf-bg)]/95 backdrop-blur-xs border-b border-[var(--sf-border-subtle)]">
-      <div className="flex items-center gap-2.5 min-w-0">
+    <header className="sticky top-0 z-[var(--z-sticky,30)] flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-surface-1/95 px-4 py-2.5 backdrop-blur-md md:px-6">
+      <div className="flex min-w-0 items-center gap-2.5">
         {onBack ? (
-          <button
-            type="button"
-            onClick={() => {
-              onStopBeforeBack();
-              onBack();
-            }}
-            aria-label={backLabel}
-            className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--sf-text)] hover:bg-[var(--sf-surface)] transition cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
+          <Tooltip content={backLabel} side="bottom">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={backLabel}
+              onClick={() => {
+                onStopBeforeBack();
+                onBack();
+              }}
+            >
+              <ArrowLeft />
+            </Button>
+          </Tooltip>
         ) : backTo ? (
-          <Link
-            to={backTo}
-            aria-label={backLabel}
-            onClick={onStopBeforeBack}
-            className="h-9 w-9 rounded-xl flex items-center justify-center text-[var(--sf-text)] hover:bg-[var(--sf-surface)] transition shrink-0"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
+          <Tooltip content={backLabel} side="bottom">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={backLabel}
+              render={<Link to={backTo} onClick={onStopBeforeBack} />}
+              nativeButton={false}
+            >
+              <ArrowLeft />
+            </Button>
+          </Tooltip>
         ) : null}
 
-        <div className="min-w-0">
-          <h1 className="text-base md:text-lg font-extrabold text-[var(--sf-text)] truncate leading-tight">
+        <div className="flex min-w-0 flex-col">
+          <h1
+            className={cn(typeClass("title"), "truncate text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
             {title}
           </h1>
           {subtitle ? (
-            <p className="text-xs font-semibold text-[var(--sf-muted)] truncate leading-tight">
+            <p className={cn(typeClass("caption"), "truncate text-muted-foreground")}>
               {subtitle}
             </p>
           ) : null}
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex shrink-0 items-center gap-2">
         {topBarExtra}
 
-        <div className="inline-flex items-center rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] px-1 py-1 gap-1 shadow-xs">
-          <button
-            type="button"
-            aria-label="Decrease tempo by 5 BPM"
-            onClick={() => onUpdateBpm(bpm - 5)}
-            className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] cursor-pointer"
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <span className="font-mono text-xs font-bold text-[var(--sf-text)] px-1.5 min-w-[60px] text-center">
-            {bpm} BPM
-          </span>
-          <button
-            type="button"
-            aria-label="Increase tempo by 5 BPM"
-            onClick={() => onUpdateBpm(bpm + 5)}
-            className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+        <div
+          className={cn(
+            "inline-flex items-center gap-0.5 border border-border bg-surface-3 p-0.5",
+            shape.bg,
+          )}
+        >
+          <TooltipGroup>
+            <Tooltip content="Decrease 5 BPM" side="bottom">
+              <Button
+                variant="ghost"
+                size="icon-compact"
+                aria-label="Decrease tempo by 5 BPM"
+                onClick={() => onUpdateBpm(bpm - 5)}
+              >
+                <Minus />
+              </Button>
+            </Tooltip>
+            <span
+              className={cn(
+                typeClass("caption"),
+                "min-w-[64px] px-1.5 text-center tabular-nums text-foreground",
+              )}
+              style={{ fontVariationSettings: fontWeights.semibold }}
+            >
+              {bpm} BPM
+            </span>
+            <Tooltip content="Increase 5 BPM" side="bottom">
+              <Button
+                variant="ghost"
+                size="icon-compact"
+                aria-label="Increase tempo by 5 BPM"
+                onClick={() => onUpdateBpm(bpm + 5)}
+              >
+                <Plus />
+              </Button>
+            </Tooltip>
+          </TooltipGroup>
         </div>
 
-        <StudioButton
-          variant="secondary"
-          size="sm"
+        <Button
+          variant="tertiary"
+          size="compact"
+          leadingIcon={SlidersHorizontal}
           onClick={onOpenCustomize}
-          className="bg-[var(--sf-surface)]"
         >
-          <SlidersHorizontal className="h-4 w-4" />
-          <span className="hidden sm:inline">Customize</span>
-        </StudioButton>
+          Customize
+        </Button>
 
-        <button
-          type="button"
-          aria-label={metronomeOn ? "Mute metronome click" : "Enable metronome click"}
-          title={metronomeOn ? "Click On" : "Click Off"}
-          onClick={onToggleMetronome}
-          className="h-9 w-9 rounded-xl flex items-center justify-center border border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] cursor-pointer transition"
-        >
-          {metronomeOn ? (
-            <Volume2 className="h-4 w-4" />
-          ) : (
-            <VolumeX className="h-4 w-4 text-[var(--sf-muted)]" />
-          )}
-        </button>
+        <TooltipGroup>
+          <Tooltip
+            content={metronomeOn ? "Mute metronome click" : "Enable metronome click"}
+            side="bottom"
+          >
+            <Button
+              variant="tertiary"
+              size="icon-compact"
+              aria-label={metronomeOn ? "Mute metronome click" : "Enable metronome click"}
+              onClick={onToggleMetronome}
+            >
+              {metronomeOn ? <Volume2 /> : <VolumeX className="text-muted-foreground" />}
+            </Button>
+          </Tooltip>
 
-        <Link
-          to="/settings"
-          aria-label="Studio settings"
-          title="Settings"
-          className="hidden sm:flex h-9 w-9 rounded-xl items-center justify-center border border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition"
-        >
-          <Settings className="h-4 w-4" />
-        </Link>
+          <Tooltip content="Settings" side="bottom">
+            <Button
+              variant="tertiary"
+              size="icon-compact"
+              aria-label="Settings"
+              render={<Link to="/settings" />}
+              nativeButton={false}
+              className="hidden sm:inline-flex"
+            >
+              <Settings />
+            </Button>
+          </Tooltip>
+        </TooltipGroup>
       </div>
     </header>
   );
@@ -358,80 +455,63 @@ function StageTransportStrip({
   onClearMissedOverride: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-center gap-2.5">
+    <div className="flex flex-wrap items-center justify-center gap-2">
       {primaryActionOverride && !isPlaying ? (
-        <StudioButton
+        <Button
           variant="primary"
-          size="lg"
+          leadingIcon={Headphones}
           disabled={primaryActionOverride.disabled}
           onClick={primaryActionOverride.onClick}
           className="min-w-[168px]"
         >
-          <Headphones className="h-4 w-4" />
           {primaryActionOverride.label}
-        </StudioButton>
+        </Button>
       ) : (
-        <StudioButton
+        <Button
           variant="primary"
-          size="lg"
+          leadingIcon={isPlaying ? Square : Play}
           disabled={!isPlaying && disabledPlay}
           onClick={onPlayOrStop}
-          className="min-w-[148px]"
+          className="min-w-[144px]"
         >
-          {isPlaying ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}
           {isPlaying ? "Stop" : "Play"}
-        </StudioButton>
+        </Button>
       )}
 
-      <StudioButton
-        variant="secondary"
-        size="md"
-        disabled={disabledPlay}
-        onClick={onRestart}
-        aria-label="Restart exercise"
-        title="Restart (Shift+R)"
-      >
-        <RotateCcw className="h-4 w-4" />
-        <span className="hidden sm:inline">Restart</span>
-      </StudioButton>
+      <Tooltip content="Restart exercise" shortcut="⇧R" side="top">
+        <Button
+          variant="secondary"
+          leadingIcon={RotateCcw}
+          disabled={disabledPlay}
+          onClick={onRestart}
+          aria-label="Restart exercise"
+        >
+          Restart
+        </Button>
+      </Tooltip>
 
       {loopEnabled ? (
-        <button
-          type="button"
-          onClick={onDisableLoop}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer"
-          style={{ backgroundColor: "var(--sf-accent-soft)", color: "var(--sf-accent-text)" }}
-        >
-          <Repeat className="h-3.5 w-3.5" /> Loop On
-        </button>
+        <Button variant="tertiary" size="compact" leadingIcon={Repeat} onClick={onDisableLoop}>
+          Loop on
+        </Button>
       ) : null}
 
       {speedTrainer.enabled ? (
-        <button
-          type="button"
-          onClick={onDisableSpeed}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer"
-          style={{ backgroundColor: "var(--sf-early-soft)", color: "var(--sf-early)" }}
-        >
-          <Gauge className="h-3.5 w-3.5" /> Speed Trainer (+{speedTrainer.stepBpm})
-        </button>
+        <Button variant="tertiary" size="compact" leadingIcon={Gauge} onClick={onDisableSpeed}>
+          Speed +{speedTrainer.stepBpm}
+        </Button>
       ) : null}
 
       {micActive ? (
-        <button
-          type="button"
-          onClick={onToggleMic}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer"
-          style={{ backgroundColor: "var(--sf-perfect-soft)", color: "var(--sf-perfect)" }}
-        >
-          <Mic className="h-3.5 w-3.5" /> Pad Mic ({Math.round(micLevel * 100)}%)
-        </button>
+        <Button variant="tertiary" size="compact" leadingIcon={Mic} onClick={onToggleMic}>
+          Mic {Math.round(micLevel * 100)}%
+        </Button>
       ) : null}
 
       {hasMissedOverride ? (
-        <StudioButton size="sm" variant="secondary" onClick={onClearMissedOverride}>
-          Back to Full Piece
-        </StudioButton>
+        <Button size="compact" variant="secondary" onClick={onClearMissedOverride}>
+          Full piece
+        </Button>
       ) : null}
     </div>
   );
@@ -452,39 +532,35 @@ function ResultsCalibrationBanner({
 }) {
   if (appliedCalibKey === takeKey) {
     return (
-      <div
-        className="rounded-xl px-4 py-2.5 flex items-center gap-2 text-xs font-bold"
-        style={{ backgroundColor: "var(--sf-perfect-soft)", color: "var(--sf-perfect)" }}
-      >
-        <Check className="h-4 w-4" />
-        Latency offset updated to {latencyOffsetMs >= 0 ? "+" : ""}
-        {latencyOffsetMs}ms.
-      </div>
+      <Banner status="success" contrast="high" size="compact" icon={Check}>
+        <BannerDescription>
+          Latency offset updated to {latencyOffsetMs >= 0 ? "+" : ""}
+          {latencyOffsetMs}ms.
+        </BannerDescription>
+      </Banner>
     );
   }
   if (calibrationHintMs === null) return null;
 
   return (
-    <div
-      className="rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold"
-      style={{ backgroundColor: "var(--sf-late-soft)", color: "var(--sf-text)" }}
-    >
-      <span>
-        Your hits averaged{" "}
-        <strong className="font-mono">
+    <Banner status="warning" contrast="high" size="compact">
+      <BannerDescription>
+        Hits averaged{" "}
+        <strong className="tabular-nums">
           {calibrationHintMs >= 0 ? "+" : ""}
           {calibrationHintMs}ms
         </strong>
-        . Adjust latency offset automatically?
-      </span>
-      <StudioButton
-        size="sm"
-        variant="primary"
-        onClick={() => onApplyCalibration(calibrationHintMs, takeKey)}
-      >
-        Apply Correction
-      </StudioButton>
-    </div>
+        . Adjust latency offset?
+      </BannerDescription>
+      <BannerActions>
+        <BannerAction
+          variant="secondary"
+          onClick={() => onApplyCalibration(calibrationHintMs, takeKey)}
+        >
+          Apply correction
+        </BannerAction>
+      </BannerActions>
+    </Banner>
   );
 }
 
@@ -507,6 +583,7 @@ function StageResultsCard({
   onApplyCalibration: (hintMs: number, takeKey: number) => void;
   onDismiss: () => void;
 }) {
+  const shape = useShape();
   const { result, xpGained, newlyMastered, takeKey } = take;
   const passed = result.accuracy >= 85;
   const gradeLabel = result.grade === "TRY_AGAIN" ? "—" : result.grade;
@@ -517,79 +594,107 @@ function StageResultsCard({
     { label: "Early", val: result.earlyCount, color: "var(--sf-early)" },
     { label: "Late", val: result.lateCount, color: "var(--sf-late)" },
     { label: "Missed", val: result.missCount, color: "var(--sf-miss)" },
-    { label: "Wrong Hand", val: result.wrongHandCount, color: "var(--sf-miss)" },
-    { label: "Extra Hits", val: result.extraHitCount, color: "var(--sf-muted)" },
+    { label: "Wrong hand", val: result.wrongHandCount, color: "var(--sf-miss)" },
+    { label: "Extra hits", val: result.extraHitCount, color: "var(--muted-foreground)" },
   ];
 
   return (
-    <section className="sf-card sf-animate-pop p-5 md:p-6 max-w-3xl w-full mx-auto space-y-4">
+    <div
+      className={cn(
+        "sf-animate-pop mx-auto flex w-full max-w-3xl flex-col gap-5 border border-border bg-surface-3 p-5 md:p-6",
+        shape.container,
+      )}
+    >
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div
-            className="h-16 w-16 rounded-2xl flex items-center justify-center text-3xl font-black shrink-0"
+            className={cn(
+              "flex size-16 shrink-0 items-center justify-center tabular-nums",
+              typeClass("display"),
+              shape.container,
+            )}
             style={{
               backgroundColor: passed ? "var(--sf-perfect-soft)" : "var(--sf-late-soft)",
               color: passed ? "var(--sf-perfect)" : "var(--sf-late)",
+              fontVariationSettings: fontWeights.bold,
             }}
           >
             {gradeLabel}
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xl font-extrabold text-[var(--sf-text)]">
-                {result.accuracy}% Accuracy
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2
+                className={cn(typeClass("title"), "tabular-nums text-foreground")}
+                style={{ fontVariationSettings: fontWeights.semibold }}
+              >
+                {result.accuracy}% accuracy
               </h2>
               <span
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-extrabold"
-                style={{ backgroundColor: "var(--sf-perfect-soft)", color: "var(--sf-perfect)" }}
+                className={cn(typeClass("caption"), "tabular-nums")}
+                style={{ color: "var(--fluid-accent)", fontVariationSettings: fontWeights.semibold }}
               >
-                <Flame className="h-3.5 w-3.5" /> +{xpGained} XP
+                +{xpGained} XP
               </span>
               {newlyMastered ? (
-                <span
-                  className="rounded-full px-2.5 py-0.5 text-xs font-extrabold"
-                  style={{ backgroundColor: "var(--sf-accent)", color: "var(--sf-accent-ink)" }}
-                >
-                  Mastered!
-                </span>
+                <Badge color="emerald" variant="solid" size="compact">
+                  Mastered
+                </Badge>
               ) : null}
             </div>
-            <p className="text-xs font-mono text-[var(--sf-muted)] mt-1">
-              {result.bpm} BPM · Max Combo {result.maxCombo} · Avg {avgLabel}
-            </p>
+            <div
+              className={cn(
+                typeClass("caption"),
+                "flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums text-muted-foreground",
+              )}
+            >
+              <span>{result.bpm} BPM</span>
+              <span>Max combo {result.maxCombo}</span>
+              <span>Average {avgLabel}</span>
+            </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {result.missedBars.length > 0 ? (
-            <StudioButton
+            <Button
               variant="secondary"
-              size="sm"
+              size="compact"
               onClick={() => onPracticeMissedBars(result.missedBars)}
             >
-              Practice Missed Bars ({result.missedBars.join(", ")})
-            </StudioButton>
+              Practice bars {result.missedBars.join(", ")}
+            </Button>
           ) : null}
-          <StudioButton variant="secondary" size="sm" onClick={onTryAgain}>
-            <RotateCcw className="h-3.5 w-3.5" />
-            Try Again
-          </StudioButton>
+          <Button
+            variant={nextAction ? "secondary" : "primary"}
+            size="compact"
+            leadingIcon={RotateCcw}
+            onClick={onTryAgain}
+          >
+            Try again
+          </Button>
           {nextAction ? (
-            <StudioButton variant="primary" size="sm" onClick={nextAction.onClick}>
+            <Button
+              variant="primary"
+              size="compact"
+              trailingIcon={ArrowRight}
+              onClick={nextAction.onClick}
+            >
               {nextAction.label}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </StudioButton>
+            </Button>
           ) : null}
         </div>
       </div>
 
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+      <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-6">
         {stats.map((stat) => (
-          <div key={stat.label} className="sf-card-subtle py-2.5 px-2">
-            <div className="text-lg font-extrabold font-mono" style={{ color: stat.color }}>
+          <div key={stat.label} className={cn("bg-hover px-2 py-2.5", shape.bg)}>
+            <div
+              className={cn(typeClass("title"), "tabular-nums")}
+              style={{ color: stat.color, fontVariationSettings: fontWeights.semibold }}
+            >
               {stat.val}
             </div>
-            <div className="text-xs font-semibold text-[var(--sf-muted)]">{stat.label}</div>
+            <div className={cn(typeClass("caption"), "text-muted-foreground")}>{stat.label}</div>
           </div>
         ))}
       </div>
@@ -602,16 +707,12 @@ function StageResultsCard({
         onApplyCalibration={onApplyCalibration}
       />
 
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="text-xs font-bold text-[var(--sf-muted)] hover:text-[var(--sf-text)] cursor-pointer"
-        >
-          Return to instrument pad
-        </button>
+      <div className="flex justify-center">
+        <Button variant="ghost" size="compact" onClick={onDismiss}>
+          Show pads
+        </Button>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -667,171 +768,221 @@ function StageCustomizeDialog({
   onTogglePlayAlong: (checked: boolean) => void;
 }) {
   return (
-    <StudioDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Practice Settings"
-      description="Customize tempo, notation overlays, loop range, speed trainer, and input mode."
-    >
-      <div className="space-y-5">
-        <div className="space-y-2">
-          <StudioSlider
-            label="Tempo (BPM)"
-            value={bpm}
-            min={40}
-            max={240}
-            valueLabel={`${bpm} BPM`}
-            onChange={onUpdateBpm}
-          />
-          <div className="flex gap-2">
-            {[-10, -5, 5, 10].map((delta) => (
-              <StudioButton
-                key={delta}
-                size="sm"
-                variant="secondary"
-                onClick={() => onUpdateBpm(bpm + delta)}
-              >
-                {delta > 0 ? `+${delta}` : delta}
-              </StudioButton>
-            ))}
-          </div>
-        </div>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="lg" className="max-h-[88dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Practice settings</DialogTitle>
+        </DialogHeader>
 
-        <div className="space-y-3 pt-3 border-t border-[var(--sf-border-subtle)]">
-          <div className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)]">
-            Notation Overlays
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2.5">
+            <Slider
+              label="Tempo"
+              value={bpm}
+              min={40}
+              max={240}
+              formatValue={(v) => `${v} BPM`}
+              onChange={(next) => {
+                if (typeof next === "number") onUpdateBpm(next);
+              }}
+            />
+            <div className="flex gap-1.5">
+              {[-10, -5, 5, 10].map((delta) => (
+                <Button
+                  key={delta}
+                  size="compact"
+                  variant="secondary"
+                  onClick={() => onUpdateBpm(bpm + delta)}
+                >
+                  {delta > 0 ? `+${delta}` : delta}
+                </Button>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <StudioSwitch
-              label="R / L Sticking"
-              checked={prefs.showStickingLabels}
-              onCheckedChange={(v) => updatePreferences({ showStickingLabels: v })}
-            />
-            <StudioSwitch
-              label="Count (1 e & a)"
-              checked={prefs.showCountSyllables}
-              onCheckedChange={(v) => updatePreferences({ showCountSyllables: v })}
-            />
-            <StudioSwitch
-              label="Color-Coded Notes"
-              checked={prefs.showBeginnerOverlay}
-              onCheckedChange={(v) => updatePreferences({ showBeginnerOverlay: v })}
-            />
-            {overrideGuideNotes === undefined ? (
-              <StudioSwitch
-                label="Guide Drums"
-                checked={prefs.playGuideNotes}
-                onCheckedChange={(v) => updatePreferences({ playGuideNotes: v })}
+
+          <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>Notation</span>
+            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+              <Switch
+                label="Sticking (R / L)"
+                checked={prefs.showStickingLabels}
+                onToggle={() =>
+                  updatePreferences({ showStickingLabels: !prefs.showStickingLabels })
+                }
               />
-            ) : null}
-          </div>
-        </div>
-
-        <div className="space-y-3 pt-3 border-t border-[var(--sf-border-subtle)]">
-          <div className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)]">
-            Loop &amp; Speed Trainer
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <StudioSwitch label="Loop Passage" checked={loopEnabled} onCheckedChange={onToggleLoop} />
-            <StudioSwitch
-              label="Speed Trainer (+5 BPM)"
-              checked={speedTrainer.enabled}
-              onCheckedChange={onToggleSpeed}
-            />
-          </div>
-
-          <div className="flex items-center gap-2.5 text-sm">
-            <span className="font-bold text-[var(--sf-muted)]">Practice Bars:</span>
-            <input
-              type="number"
-              aria-label="Start bar"
-              min={1}
-              max={activeScoreBars}
-              value={clampedStartBar}
-              onChange={(e) => onChangeStartBar(Number(e.target.value) || 1)}
-              className="w-16 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-2.5 py-1.5 font-mono font-bold text-center text-[var(--sf-text)]"
-            />
-            <span className="text-[var(--sf-muted)]">to</span>
-            <input
-              type="number"
-              aria-label="End bar"
-              min={clampedStartBar}
-              max={activeScoreBars}
-              value={clampedEndBar}
-              onChange={(e) => onChangeEndBar(Number(e.target.value) || activeScoreBars)}
-              className="w-16 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-2.5 py-1.5 font-mono font-bold text-center text-[var(--sf-text)]"
-            />
-          </div>
-        </div>
-
-        <div className="space-y-3 pt-3 border-t border-[var(--sf-border-subtle)]">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--sf-muted)]">
-              Input &amp; Timing
-            </span>
-            <span className="text-xs font-mono font-bold text-[var(--sf-muted)] uppercase">
-              Active: {inputLane}
-            </span>
-          </div>
-
-          <StudioSegmented<TimingPreset>
-            ariaLabel="Timing strictness"
-            value={prefs.timingPreset}
-            onValueChange={(v) => updatePreferences({ timingPreset: v })}
-            options={[
-              { value: "strict", label: `Strict ±${TIMING_WINDOWS_MS.strict.perfect}ms` },
-              { value: "normal", label: `Normal ±${TIMING_WINDOWS_MS.normal.perfect}ms` },
-              { value: "lenient", label: `Lenient ±${TIMING_WINDOWS_MS.lenient.perfect}ms` },
-            ]}
-          />
-
-          {mode === "snare" ? (
-            <div className="space-y-3">
-              <StudioButton
-                variant={micActive ? "danger" : "secondary"}
-                size="sm"
-                onClick={onToggleMic}
-              >
-                {micActive ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                {micActive ? "Disable Practice-Pad Microphone" : "Use Practice-Pad Microphone"}
-              </StudioButton>
-              {micActive ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <StudioSlider
-                    label="Mic Sensitivity"
-                    value={Math.round(prefs.micThreshold * 100)}
-                    min={4}
-                    max={35}
-                    valueLabel={`${Math.round(prefs.micThreshold * 100)}%`}
-                    onChange={(pct) => onChangeMicThreshold(pct / 100)}
-                  />
-                  <StudioSlider
-                    label="Refractory Cooldown"
-                    value={prefs.micRefractoryMs}
-                    min={25}
-                    max={120}
-                    step={5}
-                    valueLabel={`${prefs.micRefractoryMs} ms`}
-                    onChange={onChangeMicRefractory}
-                  />
-                </div>
-              ) : null}
-              {micError ? (
-                <p className="text-xs font-semibold" style={{ color: "var(--sf-miss)" }}>
-                  {micError}
-                </p>
+              <Switch
+                label="Count syllables"
+                checked={prefs.showCountSyllables}
+                onToggle={() =>
+                  updatePreferences({ showCountSyllables: !prefs.showCountSyllables })
+                }
+              />
+              <Switch
+                label="Color-coded notes"
+                checked={prefs.showBeginnerOverlay}
+                onToggle={() =>
+                  updatePreferences({ showBeginnerOverlay: !prefs.showBeginnerOverlay })
+                }
+              />
+              {overrideGuideNotes === undefined ? (
+                <Switch
+                  label="Guide drums"
+                  checked={prefs.playGuideNotes}
+                  onToggle={() => updatePreferences({ playGuideNotes: !prefs.playGuideNotes })}
+                />
               ) : null}
             </div>
-          ) : (
-            <StudioSwitch
-              label="Acoustic Play-Along (Self-Check, No Grading)"
-              checked={playAlongSelfCheck}
-              onCheckedChange={onTogglePlayAlong}
-            />
-          )}
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-4">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              Loop and speed trainer
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <Switch
+                label="Loop passage"
+                checked={loopEnabled}
+                onToggle={() => onToggleLoop(!loopEnabled)}
+              />
+              <Switch
+                label="Speed trainer (+5 BPM)"
+                checked={speedTrainer.enabled}
+                onToggle={() => onToggleSpeed(!speedTrainer.enabled)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                Practice bars
+              </span>
+              <NumberField
+                aria-label="Start bar"
+                size="compact"
+                value={clampedStartBar}
+                min={1}
+                max={activeScoreBars}
+                onValueChange={(v) => onChangeStartBar(v ?? 1)}
+                className="w-28"
+              />
+              <span className={cn(typeClass("caption"), "text-muted-foreground")}>to</span>
+              <NumberField
+                aria-label="End bar"
+                size="compact"
+                value={clampedEndBar}
+                min={clampedStartBar}
+                max={activeScoreBars}
+                onValueChange={(v) => onChangeEndBar(v ?? activeScoreBars)}
+                className="w-28"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                  Timing strictness
+                </span>
+                <Tooltip
+                  content={`Strict ±${TIMING_WINDOWS_MS.strict.perfect}ms, Normal ±${TIMING_WINDOWS_MS.normal.perfect}ms, Lenient ±${TIMING_WINDOWS_MS.lenient.perfect}ms`}
+                  side="top"
+                >
+                  <Button variant="ghost" size="icon-compact" aria-label="Timing window sizes">
+                    <Info />
+                  </Button>
+                </Tooltip>
+              </div>
+              <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                Input: {formatInputLane(inputLane)}
+              </span>
+            </div>
+
+            <Tabs
+              size="compact"
+              selectedIndex={Math.max(
+                0,
+                TIMING_OPTIONS.findIndex((t) => t.value === prefs.timingPreset),
+              )}
+              onSelect={(idx) =>
+                updatePreferences({ timingPreset: TIMING_OPTIONS[idx]?.value ?? "normal" })
+              }
+              aria-label="Timing strictness"
+            >
+              {TIMING_OPTIONS.map((opt, idx) => (
+                <TabsItem key={opt.value} index={idx} label={opt.label} />
+              ))}
+            </Tabs>
+
+            {mode === "snare" ? (
+              <div className="flex flex-col gap-3">
+                <div>
+                  <Button
+                    variant={micActive ? "destructive" : "secondary"}
+                    size="compact"
+                    leadingIcon={micActive ? MicOff : Mic}
+                    onClick={onToggleMic}
+                  >
+                    {micActive ? "Disable microphone" : "Enable microphone"}
+                  </Button>
+                </div>
+                {micActive ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Slider
+                      label="Mic sensitivity"
+                      value={Math.round(prefs.micThreshold * 100)}
+                      min={4}
+                      max={35}
+                      formatValue={(v) => `${v}%`}
+                      onChange={(next) => {
+                        if (typeof next === "number") onChangeMicThreshold(next / 100);
+                      }}
+                    />
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1">
+                        <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                          Double-hit filter
+                        </span>
+                        <Tooltip content="Ignores stick bounce within this window." side="top">
+                          <Button
+                            variant="ghost"
+                            size="icon-compact"
+                            aria-label="About double-hit filter"
+                          >
+                            <Info />
+                          </Button>
+                        </Tooltip>
+                      </div>
+                      <Slider
+                        aria-label="Double-hit filter"
+                        value={prefs.micRefractoryMs}
+                        min={25}
+                        max={120}
+                        step={5}
+                        formatValue={(v) => `${v} ms`}
+                        onChange={(next) => {
+                          if (typeof next === "number") onChangeMicRefractory(next);
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+                {micError ? (
+                  <Banner status="error" contrast="high" size="compact">
+                    <BannerDescription>{micError}</BannerDescription>
+                  </Banner>
+                ) : null}
+              </div>
+            ) : (
+              <Switch
+                label="Play along without grading"
+                checked={playAlongSelfCheck}
+                onToggle={() => onTogglePlayAlong(!playAlongSelfCheck)}
+              />
+            )}
+          </div>
         </div>
-      </div>
-    </StudioDialog>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -913,7 +1064,7 @@ function syncCloudAfterTake(
 function formatCountInLabel(beatPos: number, barBeats: number): string | null {
   if (beatPos >= 0) return null;
   const countNum = Math.max(1, Math.min(Math.ceil(barBeats), Math.floor(barBeats + beatPos) + 1));
-  return `Count-in · ${countNum}`;
+  return `Count-in ${countNum}`;
 }
 
 function usePracticeSession(opts: {
@@ -1239,6 +1390,7 @@ function PracticeStageInner({
   onTakeComplete,
 }: PracticeStageProps) {
   const store = useStickFlowStore();
+  const resolvedTheme = useResolvedTheme();
   const prefs = store.preferences;
 
   const [bpmOverride, setBpmOverride] = useState<number | null>(null);
@@ -1323,11 +1475,9 @@ function PracticeStageInner({
     onBpmChange?.(bounded);
   };
 
-  const idlePrompt =
-    idlePromptOverride ??
-    (effectiveScore.mode === "snare"
-      ? "Press Space to start · Left half keys (D/F) = L · Right half (J/K) = R · Tap drum or connect MIDI/Mic"
-      : "Press Enter to start · Space = Kick · F = Snare · J = Hi-Hat · Tap any drum or connect MIDI");
+  const idlePrompt: React.ReactNode = idlePromptOverride ?? (
+    <StageIdlePrompt mode={effectiveScore.mode} />
+  );
 
   return (
     <div className="min-h-dvh flex flex-col">
@@ -1359,36 +1509,7 @@ function PracticeStageInner({
           hideNotation={hideNotation}
           isPlaying={session.isPlaying}
           idlePrompt={idlePrompt}
-          theme={prefs.theme}
-        />
-
-        <StageTransportStrip
-          isPlaying={session.isPlaying}
-          disabledPlay={disabledPlay}
-          primaryActionOverride={primaryActionOverride}
-          loopEnabled={loopEnabled}
-          speedTrainer={speedTrainer}
-          micActive={mic.micActive}
-          micLevel={mic.micLevel}
-          hasMissedOverride={missedOverride !== null}
-          onPlayOrStop={() =>
-            session.isPlaying ? session.stopPlayback(true) : session.startPlayback()
-          }
-          onRestart={() => session.startPlayback()}
-          onDisableLoop={() => {
-            stopIfPlaying();
-            setLoopEnabled(false);
-          }}
-          onDisableSpeed={() => {
-            stopIfPlaying();
-            setSpeedTrainer((prev) => ({ ...prev, enabled: false }));
-          }}
-          onToggleMic={() => void mic.toggleMic()}
-          onClearMissedOverride={() => {
-            setMissedOverride(null);
-            setLoopStartBar(1);
-            setLoopEndBar(score.bars);
-          }}
+          theme={resolvedTheme}
         />
 
         {session.lastResult ? (
@@ -1412,11 +1533,42 @@ function PracticeStageInner({
             onDismiss={() => session.setLastResult(null)}
           />
         ) : (
-          <KitMonitor
-            mode={effectiveScore.mode}
-            activeFlashes={session.flashes}
-            onTriggerPad={(piece, hand) => session.registerHit(piece, "keys", 104, hand)}
-          />
+          <>
+            <StageTransportStrip
+              isPlaying={session.isPlaying}
+              disabledPlay={disabledPlay}
+              primaryActionOverride={primaryActionOverride}
+              loopEnabled={loopEnabled}
+              speedTrainer={speedTrainer}
+              micActive={mic.micActive}
+              micLevel={mic.micLevel}
+              hasMissedOverride={missedOverride !== null}
+              onPlayOrStop={() =>
+                session.isPlaying ? session.stopPlayback(true) : session.startPlayback()
+              }
+              onRestart={() => session.startPlayback()}
+              onDisableLoop={() => {
+                stopIfPlaying();
+                setLoopEnabled(false);
+              }}
+              onDisableSpeed={() => {
+                stopIfPlaying();
+                setSpeedTrainer((prev) => ({ ...prev, enabled: false }));
+              }}
+              onToggleMic={() => void mic.toggleMic()}
+              onClearMissedOverride={() => {
+                setMissedOverride(null);
+                setLoopStartBar(1);
+                setLoopEndBar(score.bars);
+              }}
+            />
+
+            <KitMonitor
+              mode={effectiveScore.mode}
+              activeFlashes={session.flashes}
+              onTriggerPad={(piece, hand) => session.registerHit(piece, "keys", 104, hand)}
+            />
+          </>
         )}
       </div>
 

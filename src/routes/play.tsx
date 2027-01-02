@@ -3,7 +3,13 @@ import { ArrowLeft, Headphones, Lock, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { PracticeStage, type PracticeStageNextAction } from "@/components/PracticeStage";
-import { StudioButton, StudioSegmented } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsItem } from "@/components/ui/tabs";
+import { Tooltip } from "@/components/ui/tooltip";
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import {
   ALL_CURRICULUM_LESSONS,
   evaluateUnlocks,
@@ -151,49 +157,75 @@ function LockedGateView({
   prereqButtonLabel?: string;
   placementStage?: 1 | 2 | 3;
 }) {
+  const shape = useShape();
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center p-6">
-      <div className="sf-card max-w-md w-full p-7 text-center space-y-4">
-        <div
-          className="h-14 w-14 rounded-2xl mx-auto flex items-center justify-center"
-          style={{ backgroundColor: "var(--sf-accent-soft)", color: "var(--sf-accent-text)" }}
-        >
-          <Lock className="h-7 w-7" />
+    <div className="flex min-h-dvh flex-col items-center justify-center p-6">
+      <div
+        className={cn(
+          "flex w-full max-w-md flex-col items-center gap-4 border border-border bg-surface-3 p-6 text-center",
+          shape.container,
+        )}
+      >
+        <Lock
+          size={22}
+          strokeWidth={1.5}
+          className="shrink-0"
+          style={{ color: "var(--fluid-accent)" }}
+        />
+        <div className="flex flex-col gap-1.5">
+          <h1
+            className={cn(typeClass("title"), "text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            {title}
+          </h1>
+          <p className={cn(typeClass("body"), "text-muted-foreground")}>{requirement}</p>
         </div>
-        <div className="space-y-1.5">
-          <h1 className="text-xl font-extrabold text-[var(--sf-text)]">{title}</h1>
-          <p className="text-sm text-[var(--sf-muted)]">{requirement}</p>
-        </div>
-        <div className="flex flex-wrap justify-center gap-2.5 pt-2">
+        <div className="flex flex-wrap justify-center gap-2 pt-2">
           {prereqLessonId ? (
-            <Link
-              to="/play"
-              search={{ kind: "lesson", id: prereqLessonId, returnTo: "/curriculum" }}
-              className="no-underline"
+            <Button
+              variant="primary"
+              render={
+                <Link
+                  to="/play"
+                  search={{ kind: "lesson", id: prereqLessonId, returnTo: "/curriculum" }}
+                />
+              }
+              nativeButton={false}
             >
-              <StudioButton variant="primary">
-                {prereqButtonLabel ?? "Play Next Unlocked Lesson"}
-              </StudioButton>
-            </Link>
+              {prereqButtonLabel ?? "Start next lesson"}
+            </Button>
           ) : (
-            <Link to="/curriculum" className="no-underline">
-              <StudioButton variant="primary">Open Curriculum</StudioButton>
-            </Link>
+            <Button
+              variant="primary"
+              render={<Link to="/curriculum" />}
+              nativeButton={false}
+            >
+              Open curriculum
+            </Button>
           )}
           {placementStage ? (
-            <Link
-              to="/play"
-              search={{ kind: "placement", id: String(placementStage), returnTo: backTo }}
-              className="no-underline"
+            <Button
+              variant="secondary"
+              render={
+                <Link
+                  to="/play"
+                  search={{ kind: "placement", id: String(placementStage), returnTo: backTo }}
+                />
+              }
+              nativeButton={false}
             >
-              <StudioButton variant="secondary">Take Placement Test</StudioButton>
-            </Link>
+              Placement test
+            </Button>
           ) : null}
-          <Link to={backTo} className="no-underline">
-            <StudioButton variant="ghost">
-              <ArrowLeft className="h-4 w-4" /> Go Back
-            </StudioButton>
-          </Link>
+          <Button
+            variant="ghost"
+            leadingIcon={ArrowLeft}
+            render={<Link to={backTo} />}
+            nativeButton={false}
+          >
+            Go back
+          </Button>
         </div>
       </div>
     </div>
@@ -420,12 +452,11 @@ function SightPlayView({
       score={score}
       backTo={backTo}
       topBarExtra={
-        <StudioButton size="sm" variant="secondary" onClick={newPassage}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">New Passage</span>
-        </StudioButton>
+        <Button size="compact" variant="secondary" leadingIcon={RefreshCw} onClick={newPassage}>
+          <span className="hidden sm:inline">New passage</span>
+        </Button>
       }
-      nextAction={{ label: "New Passage", onClick: newPassage }}
+      nextAction={{ label: "New passage", onClick: newPassage }}
     />
   );
 }
@@ -444,7 +475,7 @@ function DailyPlayView({ search, backTo }: { search: PlaySearchParams; backTo: s
           timeSignature: { beats: 4, beatValue: 4 },
           includeRests: true,
         }),
-        title: `Friend Challenge · Level ${search.level ?? 2}`,
+        title: `Friend challenge (Level ${search.level ?? 2})`,
       }
     : buildDailyChallengeScore(today);
 
@@ -540,8 +571,59 @@ function getParrotLockGate(level: RhythmLevel, mode: ScoreMode, unlocks: UnlockS
 
 function getParrotIdlePrompt(listening: boolean, phase: "listen" | "echo" | "revealed"): string {
   if (listening) return "Listening to phrase...";
-  if (phase === "listen") return "Step 1: Listen to the phrase first, then echo it back by ear.";
-  return "Step 2: Press Play to echo the phrase back without guide drums.";
+  if (phase === "listen") return "Listen to the phrase, then play it back.";
+  return "Press Play to echo the phrase.";
+}
+
+function ParrotTopBarControls({
+  parrotListening,
+  parrotReveal,
+  onListen,
+  onChangeReveal,
+  onNextPhrase,
+}: {
+  parrotListening: boolean;
+  parrotReveal: "stop" | "bar" | "scroll";
+  onListen: () => void;
+  onChangeReveal: (next: "stop" | "bar" | "scroll") => void;
+  onNextPhrase: () => void;
+}) {
+  const revealIndex = parrotReveal === "stop" ? 0 : parrotReveal === "bar" ? 1 : 2;
+  const revealValues = ["stop", "bar", "scroll"] as const;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        size="compact"
+        variant="secondary"
+        leadingIcon={Headphones}
+        disabled={parrotListening}
+        onClick={onListen}
+      >
+        {parrotListening ? "Listening..." : "Listen"}
+      </Button>
+      <Tabs
+        size="compact"
+        selectedIndex={revealIndex}
+        onSelect={(idx) => onChangeReveal(revealValues[idx] ?? "bar")}
+        aria-label="Notation reveal"
+      >
+        <TabsItem index={0} label="Hidden" />
+        <TabsItem index={1} label="Reveal" />
+        <TabsItem index={2} label="Peek" />
+      </Tabs>
+      <Tooltip content="New phrase" side="bottom">
+        <Button
+          size="icon-compact"
+          variant="secondary"
+          aria-label="New phrase"
+          onClick={onNextPhrase}
+        >
+          <RefreshCw />
+        </Button>
+      </Tooltip>
+    </div>
+  );
 }
 
 function ParrotPlayView({
@@ -602,6 +684,15 @@ function ParrotPlayView({
   const hideNotation =
     parrotReveal === "stop" || (parrotReveal === "bar" && parrotPhase !== "revealed");
 
+  const primaryAction =
+    parrotPhase === "listen"
+      ? {
+          label: parrotListening ? "Listening..." : "Listen",
+          onClick: listenPhrase,
+          disabled: parrotListening,
+        }
+      : null;
+
   return (
     <PracticeStage
       score={score}
@@ -609,39 +700,19 @@ function ParrotPlayView({
       hideNotation={hideNotation}
       overrideGuideNotes={false}
       disabledPlay={parrotListening || parrotPhase === "listen"}
-      primaryActionOverride={
-        parrotPhase === "listen"
-          ? {
-              label: parrotListening ? "Listening..." : "Listen to Phrase",
-              onClick: listenPhrase,
-              disabled: parrotListening,
-            }
-          : null
-      }
+      primaryActionOverride={primaryAction}
       onBpmChange={setParrotBpm}
       idlePromptOverride={getParrotIdlePrompt(parrotListening, parrotPhase)}
       topBarExtra={
-        <div className="flex flex-wrap items-center gap-2">
-          <StudioButton size="sm" variant="primary" disabled={parrotListening} onClick={listenPhrase}>
-            <Headphones className="h-3.5 w-3.5" />
-            {parrotListening ? "Listening..." : "1. Listen"}
-          </StudioButton>
-          <StudioSegmented
-            ariaLabel="Notation reveal"
-            value={parrotReveal}
-            onValueChange={setParrotReveal}
-            options={[
-              { value: "stop", label: "Hidden" },
-              { value: "bar", label: "Reveal" },
-              { value: "scroll", label: "Peek" },
-            ]}
-          />
-          <StudioButton size="sm" variant="secondary" aria-label="New phrase" onClick={nextPhrase}>
-            <RefreshCw className="h-3.5 w-3.5" />
-          </StudioButton>
-        </div>
+        <ParrotTopBarControls
+          parrotListening={parrotListening}
+          parrotReveal={parrotReveal}
+          onListen={listenPhrase}
+          onChangeReveal={setParrotReveal}
+          onNextPhrase={nextPhrase}
+        />
       }
-      nextAction={{ label: "New Phrase", onClick: nextPhrase }}
+      nextAction={{ label: "New phrase", onClick: nextPhrase }}
       onTakeComplete={(res) => {
         setParrotPhase("revealed");
         if (res.accuracy >= 85) recordSpecialDrillCompletion("parrot");
@@ -663,8 +734,8 @@ function CustomPlayView({
   if (!customItem) {
     return (
       <LockedGateView
-        title="No custom groove loaded"
-        requirement="Build a pattern in Groove Studio or import a .mid / MusicXML file to practice it here."
+        title="No groove selected"
+        requirement="Create or import a groove in Groove Studio to practice it here."
         backTo="/library"
       />
     );

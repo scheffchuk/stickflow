@@ -1,4 +1,9 @@
+import { InstrumentPad } from "@/components/ui/instrument-pad";
 import { DRUM_PIECES, type DrumPiece, type Hand, type ScoreMode } from "@/domain/score";
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 
 export interface PadFlashState {
   id: number;
@@ -66,6 +71,7 @@ function SnareDrumMonitor({
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
 }) {
+  const shape = useShape();
   const leftActive = hasFlash(activeFlashes, "snare", "L");
   const rightActive = hasFlash(activeFlashes, "snare", "R");
   const anyActive = leftActive || rightActive;
@@ -152,13 +158,13 @@ function SnareDrumMonitor({
             ) : null}
             {rightActive ? (
               <g>
-                <ellipse cx="276" cy="108" rx="48" ry="15" fill="#f7c100" opacity="0.38" />
+                <ellipse cx="276" cy="108" rx="48" ry="15" fill="var(--fluid-accent)" opacity="0.3" />
                 <circle
                   cx="272"
                   cy="106"
                   r="18"
                   fill="none"
-                  stroke="#d97706"
+                  stroke="var(--fluid-accent)"
                   strokeWidth="3"
                   className="sf-hit-ripple"
                   style={{ transformOrigin: "272px 106px" }}
@@ -170,8 +176,8 @@ function SnareDrumMonitor({
               x="164"
               y="113"
               textAnchor="middle"
-              fontFamily="Nunito, sans-serif"
-              fontWeight="900"
+              fontFamily="Allo, sans-serif"
+              fontWeight="700"
               fontSize="16"
               fill={leftActive ? "#0284c7" : "#475569"}
             >
@@ -181,18 +187,17 @@ function SnareDrumMonitor({
               x="276"
               y="113"
               textAnchor="middle"
-              fontFamily="Nunito, sans-serif"
-              fontWeight="900"
+              fontFamily="Allo, sans-serif"
+              fontWeight="700"
               fontSize="16"
-              fill={rightActive ? "#b45309" : "#475569"}
+              fill={rightActive ? "var(--fluid-accent)" : "#475569"}
             >
               R
             </text>
           </g>
         </svg>
 
-        <button
-          type="button"
+        <InstrumentPad
           aria-label="Hit snare left hand"
           onPointerDown={(e) => {
             e.preventDefault();
@@ -201,10 +206,9 @@ function SnareDrumMonitor({
           onClick={(e) => {
             if (e.detail === 0) onTriggerPad("snare", "L");
           }}
-          className="absolute left-[18%] top-[34%] w-[32%] h-[58%] rounded-l-3xl bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--sf-early)]"
+          className={cn("absolute left-[18%] top-[34%] h-[58%] w-[32%] cursor-pointer bg-transparent", shape.container)}
         />
-        <button
-          type="button"
+        <InstrumentPad
           aria-label="Hit snare right hand"
           onPointerDown={(e) => {
             e.preventDefault();
@@ -213,13 +217,12 @@ function SnareDrumMonitor({
           onClick={(e) => {
             if (e.detail === 0) onTriggerPad("snare", "R");
           }}
-          className="absolute right-[18%] top-[34%] w-[32%] h-[58%] rounded-r-3xl bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
+          className={cn("absolute right-[18%] top-[34%] h-[58%] w-[32%] cursor-pointer bg-transparent", shape.container)}
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 w-full max-w-md sm:hidden">
-        <button
-          type="button"
+      <div className="grid w-full max-w-md grid-cols-2 gap-3 sm:hidden">
+        <InstrumentPad
           onPointerDown={(e) => {
             e.preventDefault();
             onTriggerPad("snare", "L");
@@ -227,17 +230,21 @@ function SnareDrumMonitor({
           onClick={(e) => {
             if (e.detail === 0) onTriggerPad("snare", "L");
           }}
-          className="h-16 rounded-2xl border-2 font-extrabold text-lg transition cursor-pointer select-none"
+          className={cn(
+            "h-16 cursor-pointer select-none border-2 transition-colors duration-80",
+            typeClass("title"),
+            shape.container,
+          )}
           style={{
-            borderColor: leftActive ? "var(--sf-early)" : "var(--sf-border)",
-            backgroundColor: leftActive ? "var(--sf-early-soft)" : "var(--sf-surface)",
+            borderColor: leftActive ? "var(--sf-early)" : "var(--border)",
+            backgroundColor: leftActive ? "var(--sf-early-soft)" : "var(--surface-3)",
             color: "var(--sf-early)",
+            fontVariationSettings: fontWeights.semibold,
           }}
         >
           Left (L)
-        </button>
-        <button
-          type="button"
+        </InstrumentPad>
+        <InstrumentPad
           onPointerDown={(e) => {
             e.preventDefault();
             onTriggerPad("snare", "R");
@@ -245,15 +252,20 @@ function SnareDrumMonitor({
           onClick={(e) => {
             if (e.detail === 0) onTriggerPad("snare", "R");
           }}
-          className="h-16 rounded-2xl border-2 font-extrabold text-lg transition cursor-pointer select-none"
+          className={cn(
+            "h-16 cursor-pointer select-none border-2 transition-colors duration-80",
+            typeClass("title"),
+            shape.container,
+          )}
           style={{
-            borderColor: rightActive ? "var(--sf-accent)" : "var(--sf-border)",
-            backgroundColor: rightActive ? "var(--sf-accent-soft)" : "var(--sf-surface)",
-            color: "var(--sf-accent-text)",
+            borderColor: rightActive ? "var(--fluid-accent)" : "var(--border)",
+            backgroundColor: rightActive ? "var(--sf-perfect-soft)" : "var(--surface-3)",
+            color: "var(--fluid-accent)",
+            fontVariationSettings: fontWeights.semibold,
           }}
         >
           Right (R)
-        </button>
+        </InstrumentPad>
       </div>
     </div>
   );
@@ -267,8 +279,8 @@ function getPadVisuals(pad: DesktopKitPadSpec, lit: boolean) {
   const fill = lit
     ? `${meta.color}38`
     : pad.isCymbal
-      ? "color-mix(in srgb, #f59e0b 14%, var(--sf-surface))"
-      : "var(--sf-surface)";
+      ? "color-mix(in srgb, #f59e0b 10%, var(--surface-3))"
+      : "var(--surface-3)";
   return { meta, isSmall, labelY, keyY, fill };
 }
 
@@ -301,8 +313,8 @@ function DesktopPadGraphic({ pad, lit }: { pad: DesktopKitPadSpec; lit: boolean 
         cy={pad.cy}
         r={pad.r}
         fill={fill}
-        stroke={lit ? meta.color : "var(--sf-border)"}
-        strokeWidth={lit ? 3.5 : 2.5}
+        stroke={lit ? meta.color : "var(--border)"}
+        strokeWidth={lit ? 3.5 : 2}
       />
       {showInnerRing ? (
         <circle
@@ -310,19 +322,19 @@ function DesktopPadGraphic({ pad, lit }: { pad: DesktopKitPadSpec; lit: boolean 
           cy={pad.cy}
           r={pad.r * 0.62}
           fill="none"
-          stroke="var(--sf-border)"
+          stroke="var(--border)"
           strokeWidth="1"
-          opacity="0.55"
+          opacity="0.65"
         />
       ) : null}
       <text
         x={pad.cx}
         y={labelY}
         textAnchor="middle"
-        fontFamily="Nunito, sans-serif"
-        fontWeight="800"
+        fontFamily="Allo, sans-serif"
+        fontWeight="600"
         fontSize="12"
-        fill={lit ? meta.color : "var(--sf-text)"}
+        fill={lit ? meta.color : "var(--foreground)"}
       >
         {pad.label}
       </text>
@@ -330,10 +342,10 @@ function DesktopPadGraphic({ pad, lit }: { pad: DesktopKitPadSpec; lit: boolean 
         x={pad.cx}
         y={keyY}
         textAnchor="middle"
-        fontFamily="JetBrains Mono, monospace"
-        fontWeight="700"
+        fontFamily="Allo, sans-serif"
+        fontWeight="600"
         fontSize="11"
-        fill="var(--sf-muted)"
+        fill="var(--muted-foreground)"
       >
         {meta.defaultKeyLabel}
       </text>
@@ -348,6 +360,7 @@ function DesktopDrumKitSvg({
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
 }) {
+  const shape = useShape();
   const kickActive = hasFlash(activeFlashes, "kick");
   const pedalActive = hasFlash(activeFlashes, "hihat-pedal");
 
@@ -366,21 +379,21 @@ function DesktopDrumKitSvg({
           cy="154"
           rx="278"
           ry="118"
-          fill="var(--sf-surface-2)"
-          stroke="var(--sf-border-subtle)"
-          strokeWidth="1.5"
+          fill="var(--surface-2)"
+          stroke="var(--border)"
+          strokeWidth="1"
         />
         <line
           x1="312"
           y1="228"
           x2="312"
           y2="132"
-          stroke={kickActive ? "#f43f5e" : "var(--sf-border)"}
+          stroke={kickActive ? "#f43f5e" : "var(--border)"}
           strokeWidth="4"
           strokeLinecap="round"
           opacity="0.7"
         />
-        <circle cx="312" cy="128" r="7" fill={kickActive ? "#f43f5e" : "var(--sf-border)"} opacity="0.8" />
+        <circle cx="312" cy="128" r="7" fill={kickActive ? "#f43f5e" : "var(--border)"} opacity="0.8" />
 
         {DESKTOP_KIT_PADS.map((pad) => (
           <DesktopPadGraphic key={pad.piece} pad={pad} lit={hasFlash(activeFlashes, pad.piece)} />
@@ -392,15 +405,15 @@ function DesktopDrumKitSvg({
             y="228"
             width="86"
             height="44"
-            rx="12"
-            fill={pedalActive ? "#0ea5e933" : "var(--sf-surface)"}
-            stroke={pedalActive ? "#0ea5e9" : "var(--sf-border)"}
-            strokeWidth={pedalActive ? 3 : 2}
+            rx="10"
+            fill={pedalActive ? "#0ea5e933" : "var(--surface-3)"}
+            stroke={pedalActive ? "#0ea5e9" : "var(--border)"}
+            strokeWidth={pedalActive ? 2.5 : 1.5}
           />
-          <text x="119" y="247" textAnchor="middle" fontFamily="Nunito, sans-serif" fontWeight="800" fontSize="12" fill={pedalActive ? "#0ea5e9" : "var(--sf-text)"}>
+          <text x="119" y="247" textAnchor="middle" fontFamily="Allo, sans-serif" fontWeight="600" fontSize="12" fill={pedalActive ? "#0ea5e9" : "var(--foreground)"}>
             HH Pedal
           </text>
-          <text x="119" y="263" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontWeight="700" fontSize="11" fill="var(--sf-muted)">
+          <text x="119" y="263" textAnchor="middle" fontFamily="Allo, sans-serif" fontWeight="600" fontSize="11" fill="var(--muted-foreground)">
             C
           </text>
         </g>
@@ -411,15 +424,15 @@ function DesktopDrumKitSvg({
             y="228"
             width="120"
             height="44"
-            rx="12"
-            fill={kickActive ? "#f43f5e33" : "var(--sf-surface)"}
-            stroke={kickActive ? "#f43f5e" : "var(--sf-border)"}
-            strokeWidth={kickActive ? 3 : 2}
+            rx="10"
+            fill={kickActive ? "#f43f5e33" : "var(--surface-3)"}
+            stroke={kickActive ? "#f43f5e" : "var(--border)"}
+            strokeWidth={kickActive ? 2.5 : 1.5}
           />
-          <text x="312" y="247" textAnchor="middle" fontFamily="Nunito, sans-serif" fontWeight="800" fontSize="12" fill={kickActive ? "#f43f5e" : "var(--sf-text)"}>
+          <text x="312" y="247" textAnchor="middle" fontFamily="Allo, sans-serif" fontWeight="600" fontSize="12" fill={kickActive ? "#f43f5e" : "var(--foreground)"}>
             Kick Drum
           </text>
-          <text x="312" y="263" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontWeight="700" fontSize="11" fill="var(--sf-muted)">
+          <text x="312" y="263" textAnchor="middle" fontFamily="Allo, sans-serif" fontWeight="600" fontSize="11" fill="var(--muted-foreground)">
             Space
           </text>
         </g>
@@ -428,9 +441,8 @@ function DesktopDrumKitSvg({
       {DESKTOP_KIT_PADS.map((pad) => {
         const meta = DRUM_PIECES[pad.piece];
         return (
-          <button
+          <InstrumentPad
             key={pad.piece}
-            type="button"
             aria-label={`${meta.label} (${meta.defaultKeyLabel})`}
             onPointerDown={(e) => {
               e.preventDefault();
@@ -445,13 +457,12 @@ function DesktopDrumKitSvg({
               width: `${((pad.r * 2) / 600) * 100}%`,
               height: `${((pad.r * 2) / 286) * 100}%`,
             }}
-            className="absolute rounded-full bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
+            className="absolute cursor-pointer rounded-full bg-transparent"
           />
         );
       })}
 
-      <button
-        type="button"
+      <InstrumentPad
         aria-label="Hi-Hat Pedal (C)"
         onPointerDown={(e) => {
           e.preventDefault();
@@ -461,10 +472,9 @@ function DesktopDrumKitSvg({
           if (e.detail === 0) onTriggerPad("hihat-pedal");
         }}
         style={{ left: "12.6%", top: "79.7%", width: "14.4%", height: "15.5%" }}
-        className="absolute rounded-xl bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--sf-early)]"
+        className={cn("absolute cursor-pointer bg-transparent", shape.container)}
       />
-      <button
-        type="button"
+      <InstrumentPad
         aria-label="Kick Drum (Space)"
         onPointerDown={(e) => {
           e.preventDefault();
@@ -474,7 +484,7 @@ function DesktopDrumKitSvg({
           if (e.detail === 0) onTriggerPad("kick");
         }}
         style={{ left: "42%", top: "79.7%", width: "20%", height: "15.5%" }}
-        className="absolute rounded-xl bg-transparent cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
+        className={cn("absolute cursor-pointer bg-transparent", shape.container)}
       />
     </div>
   );
@@ -487,16 +497,16 @@ function MobileDrumKitGrid({
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand) => void;
 }) {
+  const shape = useShape();
   return (
-    <div className="grid grid-cols-3 gap-2 w-full sm:hidden">
+    <div className="grid w-full grid-cols-3 gap-2 sm:hidden">
       {MOBILE_KIT_PADS.map((item) => {
         const meta = DRUM_PIECES[item.piece];
         const lit = hasFlash(activeFlashes, item.piece);
         const isWide = item.piece === "kick";
         return (
-          <button
+          <InstrumentPad
             key={item.piece}
-            type="button"
             onPointerDown={(e) => {
               e.preventDefault();
               onTriggerPad(item.piece);
@@ -504,17 +514,21 @@ function MobileDrumKitGrid({
             onClick={(e) => {
               if (e.detail === 0) onTriggerPad(item.piece);
             }}
-            className={`min-h-[48px] rounded-xl border-2 px-2 py-2 text-xs font-extrabold transition cursor-pointer select-none ${
-              isWide ? "col-span-3 text-sm" : ""
-            }`}
+            className={cn(
+              "min-h-[48px] cursor-pointer select-none border-2 px-2 py-2 transition-colors duration-80",
+              typeClass("caption"),
+              shape.container,
+              isWide && "col-span-3",
+            )}
             style={{
-              borderColor: lit ? meta.color : "var(--sf-border)",
-              backgroundColor: lit ? `${meta.color}28` : "var(--sf-surface)",
-              color: lit ? meta.color : "var(--sf-text)",
+              borderColor: lit ? meta.color : "var(--border)",
+              backgroundColor: lit ? `${meta.color}28` : "var(--surface-3)",
+              color: lit ? meta.color : "var(--foreground)",
+              fontVariationSettings: fontWeights.semibold,
             }}
           >
             {item.label}
-          </button>
+          </InstrumentPad>
         );
       })}
     </div>

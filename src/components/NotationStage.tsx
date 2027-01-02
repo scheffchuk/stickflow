@@ -1,3 +1,7 @@
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   engraveScoreBars,
@@ -39,7 +43,7 @@ interface NotationStageProps {
   liveFeedback?: LiveFeedbackBanner | null;
   hideNotation?: boolean;
   isPlaying?: boolean;
-  idlePrompt?: string;
+  idlePrompt?: React.ReactNode;
   theme: "dark" | "light";
 }
 
@@ -52,11 +56,11 @@ const MOBILE_PLAYHEAD_X = 96;
 function verdictHex(verdict: NoteVerdictKind, theme: "dark" | "light"): string {
   switch (verdict) {
     case "perfect":
-      return theme === "dark" ? "#4ade80" : "#16a34a";
+      return theme === "dark" ? "#00d492" : "#009966";
     case "early":
       return theme === "dark" ? "#38bdf8" : "#0284c7";
     case "late":
-      return theme === "dark" ? "#fb923c" : "#d97706";
+      return theme === "dark" ? "#fbbf24" : "#d97706";
     case "wrong-hand":
     case "wrong-piece":
     case "miss":
@@ -66,7 +70,7 @@ function verdictHex(verdict: NoteVerdictKind, theme: "dark" | "light"): string {
 
 function stickingHex(hand: "R" | "L", theme: "dark" | "light"): string {
   if (hand === "L") return theme === "dark" ? "#38bdf8" : "#0284c7";
-  return theme === "dark" ? "#f7c100" : "#b45309";
+  return theme === "dark" ? "#00d492" : "#009966";
 }
 
 function resolveDomTheme(fallback: "dark" | "light"): "dark" | "light" {
@@ -240,7 +244,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
         staveNote.addModifier(new GraceNoteGroup(gNotes, true).beamNotes());
       } else if (primary.grace === "buzz") {
         const buzzAnn = new Annotation("z")
-          .setFont("Nunito", 11, "800")
+          .setFont("Allo", 11, "700")
           .setVerticalJustification(Annotation.VerticalJustify.TOP);
         buzzAnn.setStyle({ fillStyle: noteColor });
         staveNote.addModifier(buzzAnn);
@@ -252,7 +256,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
         (voiceType === "snare" || (voiceType === "hands" && score.enforceSticking))
       ) {
         const handAnn = new Annotation(primary.hand)
-          .setFont("Nunito", 11, "800")
+          .setFont("Allo", 11, "700")
           .setVerticalJustification(
             voiceType === "snare"
               ? Annotation.VerticalJustify.BOTTOM
@@ -264,7 +268,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
 
       if (showCountSyllables && primary.syllable && voiceType !== "feet") {
         const countAnn = new Annotation(primary.syllable)
-          .setFont("Nunito", 10, "700")
+          .setFont("Allo", 10, "600")
           .setVerticalJustification(Annotation.VerticalJustify.TOP);
         countAnn.setStyle({ fillStyle: mutedLabelColor });
         staveNote.addModifier(countAnn);
@@ -429,9 +433,11 @@ async function renderVexNotationPreview(
   engravedBars: readonly EngravedBar[],
   inkColorOverride: string | undefined,
   theme: "dark" | "light",
+  isCancelled: () => boolean,
 ): Promise<void> {
   const { Articulation, Beam, Dot, Formatter, Renderer, Stave, StaveNote, Tuplet, Voice } =
     await loadVexWithFonts();
+  if (isCancelled()) return;
 
   host.innerHTML = "";
   const resolvedTheme = resolveDomTheme(theme);
@@ -596,6 +602,23 @@ async function renderVexNotationPreview(
   }
 }
 
+function formatVerdictLabel(verdict: NoteVerdictKind): string {
+  switch (verdict) {
+    case "perfect":
+      return "Perfect";
+    case "early":
+      return "Early";
+    case "late":
+      return "Late";
+    case "wrong-hand":
+      return "Wrong hand";
+    case "wrong-piece":
+      return "Wrong drum";
+    case "miss":
+      return "Miss";
+  }
+}
+
 function LiveFeedbackPill({
   liveFeedback,
   playheadVisualX,
@@ -614,15 +637,19 @@ function LiveFeedbackPill({
   return (
     <div
       key={liveFeedback.key}
-      className="sf-animate-pop pointer-events-none absolute top-3 z-30 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-sm"
+      className={cn(
+        "sf-animate-pop pointer-events-none absolute top-3 z-30 -translate-x-1/2 rounded-full px-3 py-1 tabular-nums",
+        typeClass("caption"),
+      )}
       style={{
         left: `${playheadVisualX}px`,
         backgroundColor: `${color}1f`,
         color,
         border: `1.5px solid ${color}`,
+        fontVariationSettings: fontWeights.semibold,
       }}
     >
-      {liveFeedback.verdict.replace("-", " ")}
+      {formatVerdictLabel(liveFeedback.verdict)}
       {offsetText}
     </div>
   );
@@ -648,35 +675,29 @@ function StagePlayheadOverlay({
   const playheadStyle = {
     top: isCompact ? "56px" : "76px",
     left: `${playheadVisualX}px`,
-    backgroundColor: "var(--sf-accent)",
-    opacity: isPlaying ? 0.95 : 0.65,
-    boxShadow: isPlaying ? "0 0 12px var(--sf-accent)" : "none",
+    backgroundColor: "var(--fluid-accent)",
+    opacity: isPlaying ? 1 : 0.7,
   };
 
   return (
     <>
       {!hideNotation ? (
-        <>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-5 z-20 w-[4px] rounded-full transition-opacity"
-            style={playheadStyle}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-16"
-            style={{ background: "linear-gradient(90deg, transparent, var(--sf-score-fade))" }}
-          />
-        </>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-5 z-20 w-[3px] rounded-full transition-opacity"
+          style={playheadStyle}
+        />
       ) : null}
 
       {countInText ? (
         <div
-          className="sf-animate-pop pointer-events-none absolute top-3 z-30 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-extrabold tracking-wide shadow"
+          className={cn(
+            "sf-animate-pop pointer-events-none absolute top-3 z-30 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 tabular-nums text-background",
+            typeClass("caption"),
+          )}
           style={{
             left: `${playheadVisualX}px`,
-            backgroundColor: "var(--sf-accent)",
-            color: "var(--sf-accent-ink)",
+            fontVariationSettings: fontWeights.semibold,
           }}
         >
           {countInText}
@@ -741,7 +762,9 @@ export function NotationStage({
   idlePrompt,
   theme,
 }: NotationStageProps) {
+  const shape = useShape();
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [renderedStageKey, setRenderedStageKey] = useState<string | null>(null);
   const [countInText, setCountInText] = useState<string | null>(null);
   const [isCompact, setIsCompact] = useState(false);
 
@@ -851,6 +874,7 @@ export function NotationStage({
       .then((out) => {
         if (cancelled) return;
         setRenderError(out.error);
+        setRenderedStageKey(score.id);
         anchorsRef.current = out.anchors;
         idleVisualXRef.current = out.idleVisualX;
         noteElementsRef.current = out.noteElements;
@@ -885,11 +909,18 @@ export function NotationStage({
     visualWidth,
   ]);
 
+  const stageLoading = !hideNotation && renderedStageKey !== score.id;
+
   return (
-    <div className="sf-sheet-stage relative overflow-hidden select-none">
+    <div
+      className={cn(
+        "relative overflow-hidden border border-border bg-surface-3 select-none",
+        shape.container,
+      )}
+    >
       {renderError ? (
         <div
-          className="px-4 py-2 text-xs font-semibold border-b border-[var(--sf-border-subtle)]"
+          className={cn("border-b border-border/60 px-4 py-2", typeClass("caption"))}
           style={{ backgroundColor: "var(--sf-late-soft)", color: "var(--sf-late)" }}
         >
           Notation notice: {renderError}
@@ -907,16 +938,27 @@ export function NotationStage({
           effectiveTheme={effectiveTheme}
         />
 
+        {stageLoading ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex flex-col justify-center gap-3 px-8"
+          >
+            <div className="h-px w-full bg-border/70" />
+            <div className="h-px w-full bg-border/70" />
+            <div className="h-px w-full bg-border/70" />
+          </div>
+        ) : null}
+
         {hideNotation ? (
           <div
-            className="flex flex-col items-center justify-center text-center px-6"
+            className="flex items-center justify-center px-6 text-center"
             style={{ minHeight: visualHeight + 8 }}
           >
-            <p className="text-lg font-extrabold text-[var(--sf-text)]">
-              Listen &amp; Echo Mode — Notation Hidden
-            </p>
-            <p className="text-sm text-[var(--sf-muted)] mt-1 max-w-md">
-              Listen carefully to the phrase, then tap it back by ear when it&apos;s your turn.
+            <p
+              className={cn(typeClass("title"), "text-muted-foreground")}
+              style={{ fontVariationSettings: fontWeights.semibold }}
+            >
+              Notation hidden
             </p>
           </div>
         ) : (
@@ -934,13 +976,22 @@ export function NotationStage({
       </div>
 
       {idlePrompt && !isPlaying ? (
-        <div className="flex items-center justify-center py-2 px-4 border-t border-[var(--sf-border-subtle)] bg-[var(--sf-surface-2)]/55 text-xs font-bold text-[var(--sf-muted)] text-center">
+        <div
+          className={cn(
+            "flex items-center justify-center border-t border-border/60 bg-hover px-4 py-2 text-center text-muted-foreground",
+            typeClass("caption"),
+          )}
+        >
           {idlePrompt}
         </div>
       ) : null}
 
-      <div className="h-1.5 w-full bg-[var(--sf-surface-2)]">
-        <div ref={progressBarRef} className="h-full bg-[var(--sf-accent)]" style={{ width: "0%" }} />
+      <div className="h-1.5 w-full bg-hover">
+        <div
+          ref={progressBarRef}
+          className="h-full"
+          style={{ width: "0%", backgroundColor: "var(--fluid-accent)" }}
+        />
       </div>
     </div>
   );
@@ -970,20 +1021,51 @@ export function NotationPreview({
   }, [maxBars, score]);
 
   const engravedBars = useMemo(() => engraveScoreBars(previewScore), [previewScore]);
+  const previewKey = `${previewScore.id}-${previewScore.bars}-${previewScore.notes.length}-${theme}`;
+  const [renderedKey, setRenderedKey] = useState<string | null>(null);
+  const previewHeight = previewScore.mode === "kit" ? 148 : 104;
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
-    void renderVexNotationPreview(host, previewScore, engravedBars, inkColorOverride, theme).then(
-      () => {
-        if (cancelled) host.innerHTML = "";
-      },
-    );
+    const render = async () => {
+      try {
+        await renderVexNotationPreview(
+          host,
+          previewScore,
+          engravedBars,
+          inkColorOverride,
+          theme,
+          () => cancelled,
+        );
+        if (!cancelled) setRenderedKey(previewKey);
+      } catch {
+        return;
+      }
+    };
+    void render();
     return () => {
       cancelled = true;
     };
-  }, [engravedBars, inkColorOverride, previewScore, theme]);
+  }, [engravedBars, inkColorOverride, previewKey, previewScore, theme]);
 
-  return <div ref={hostRef} className="w-full overflow-hidden flex items-center" />;
+  return (
+    <div
+      className="relative flex w-full items-center overflow-hidden"
+      style={{ minHeight: previewHeight }}
+    >
+      {renderedKey !== previewKey ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex flex-col justify-center gap-2.5 px-4"
+        >
+          <div className="h-px w-full bg-border/60" />
+          <div className="h-px w-full bg-border/60" />
+          <div className="h-px w-full bg-border/60" />
+        </div>
+      ) : null}
+      <div ref={hostRef} className="flex w-full items-center overflow-hidden" />
+    </div>
+  );
 }

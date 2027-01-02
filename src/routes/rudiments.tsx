@@ -1,194 +1,319 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Lock, Medal, Play, Search } from "lucide-react";
-import { useMemo, useState } from "react";
-import { SectionBanner } from "@/components/SectionArt";
-import { StudioButton, StudioSegmented } from "@/components/ui/primitives";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRight, Lock, Medal, Play, Search } from "lucide-react";
+import { useMemo } from "react";
+import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardGroup,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsItem } from "@/components/ui/tabs";
+import { Tooltip } from "@/components/ui/tooltip";
 import { evaluateUnlocks } from "@/domain/curriculum";
 import { computeBpmMedal, type MedalTier } from "@/domain/gamification";
 import { PAS_40_RUDIMENTS, type RudimentFamily } from "@/domain/rudiments";
+import { fontWeights } from "@/lib/font-weight";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import { useStickFlowStore } from "@/storage/progressStore";
 
+type FamilyFilter = "all" | RudimentFamily;
+
+interface RudimentsSearchParams {
+  family?: FamilyFilter;
+  q?: string;
+  all?: boolean;
+}
+
+const VALID_FAMILIES = new Set<FamilyFilter>(["all", "rolls", "paradiddles", "flams", "drags"]);
+
 export const Route = createFileRoute("/rudiments")({
+  validateSearch: (search: Record<string, unknown>): RudimentsSearchParams => {
+    const rawFam = typeof search.family === "string" ? (search.family as FamilyFilter) : undefined;
+    const family = rawFam && VALID_FAMILIES.has(rawFam) && rawFam !== "all" ? rawFam : undefined;
+    const q = typeof search.q === "string" && search.q.length > 0 ? search.q : undefined;
+    const all = search.all === true || search.all === "true" || search.all === "1" ? true : undefined;
+    return { family, q, all };
+  },
   component: RudimentsPage,
 });
 
-const FAMILY_META: readonly { id: RudimentFamily; title: string; subtitle: string }[] = [
-  { id: "rolls", title: "Rolls", subtitle: "Single, multiple-bounce, and double-stroke rolls (1–15)" },
-  { id: "paradiddles", title: "Paradiddles", subtitle: "Alternating single & double diddle patterns (16–19)" },
-  { id: "flams", title: "Flams", subtitle: "Grace-note strokes and flam rudiments (20–30)" },
-  { id: "drags", title: "Drags", subtitle: "Double-grace drags, ruffs, and ratamacues (31–40)" },
+const FAMILY_TABS: readonly { id: FamilyFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "rolls", label: "Rolls" },
+  { id: "paradiddles", label: "Paradiddles" },
+  { id: "flams", label: "Flams" },
+  { id: "drags", label: "Drags" },
 ];
 
-function medalTokenStyle(medal: MedalTier): React.CSSProperties {
+const FAMILY_META: readonly { id: RudimentFamily; title: string }[] = [
+  { id: "rolls", title: "Rolls" },
+  { id: "paradiddles", title: "Paradiddles" },
+  { id: "flams", title: "Flams" },
+  { id: "drags", title: "Drags" },
+];
+
+const INITIAL_CAP = 12;
+
+function medalBadgeColor(medal: MedalTier) {
   switch (medal) {
     case "bronze":
-      return { color: "var(--sf-medal-bronze)", backgroundColor: "var(--sf-medal-bronze-bg)" };
+      return "orange" as const;
     case "silver":
-      return { color: "var(--sf-medal-silver)", backgroundColor: "var(--sf-medal-silver-bg)" };
+      return "gray" as const;
     case "gold":
-      return { color: "var(--sf-medal-gold)", backgroundColor: "var(--sf-medal-gold-bg)" };
+      return "amber" as const;
     case "platinum":
-      return { color: "var(--sf-medal-platinum)", backgroundColor: "var(--sf-medal-platinum-bg)" };
+      return "cyan" as const;
     case "none":
-      return { color: "var(--sf-muted)", backgroundColor: "var(--sf-surface-2)" };
+      return "gray" as const;
   }
 }
 
 function RudimentsPage() {
+  const search = Route.useSearch();
   const store = useStickFlowStore();
+  const navigate = useNavigate();
   const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
-  const [familyFilter, setFamilyFilter] = useState<"all" | RudimentFamily>("all");
-  const [query, setQuery] = useState("");
 
-  const filteredByFamily = useMemo(() => {
+  const familyFilter: FamilyFilter = search.family ?? "all";
+  const query = search.q ?? "";
+  const showAll = Boolean(search.all) || query.trim().length > 0 || familyFilter !== "all";
+  const familyIndex = Math.max(
+    0,
+    FAMILY_TABS.findIndex((t) => t.id === familyFilter),
+  );
+
+  const updateSearch = (patch: Partial<RudimentsSearchParams>) => {
+    const next = { ...search, ...patch };
+    void navigate({
+      to: "/rudiments",
+      replace: true,
+      search: {
+        family: next.family === "all" ? undefined : next.family,
+        q: next.q ? next.q : undefined,
+        all: next.all ? true : undefined,
+      },
+    });
+  };
+
+  const { groups, totalMatching, shownCount } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return FAMILY_META.filter((fam) => familyFilter === "all" || fam.id === familyFilter)
-      .map((fam) => ({
-        ...fam,
-        items: PAS_40_RUDIMENTS.filter((r) => {
-          if (r.family !== fam.id) return false;
-          if (!q) return true;
-          return (
-            r.name.toLowerCase().includes(q) ||
-            r.stickingSummary.toLowerCase().includes(q) ||
-            String(r.number) === q
-          );
-        }),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [familyFilter, query]);
+    const matching = PAS_40_RUDIMENTS.filter((r) => {
+      if (familyFilter !== "all" && r.family !== familyFilter) return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.stickingSummary.toLowerCase().includes(q) ||
+        String(r.number) === q
+      );
+    });
+    const sliced = showAll ? matching : matching.slice(0, INITIAL_CAP);
+    const grouped = FAMILY_META.map((fam) => ({
+      ...fam,
+      items: sliced.filter((r) => r.family === fam.id),
+    })).filter((g) => g.items.length > 0);
+    return { groups: grouped, totalMatching: matching.length, shownCount: sliced.length };
+  }, [familyFilter, query, showAll]);
+
+  const firstUnlocked = PAS_40_RUDIMENTS.find((r) => r.tier <= unlocks.maxRudimentTier) ?? PAS_40_RUDIMENTS[0]!;
+  const remainingCount = totalMatching - shownCount;
 
   return (
-    <div className="space-y-6">
-      <SectionBanner
-        tone="rudiments"
-        title="40 PAS Rudiments"
-        subtitle="Build clean sticking, rebound control, and Bronze–Platinum BPM medals across Keys, MIDI, and Mic."
+    <PageContainer>
+      <PageHeader
+        title="Rudiments"
         actions={
-          unlocks.maxRudimentTier < 3 ? (
-            <Link to="/curriculum" className="no-underline">
-              <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold transition">
-                Tier {unlocks.maxRudimentTier}/3 unlocked · Unlock more in Curriculum →
-              </span>
-            </Link>
-          ) : (
-            <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/15 text-white text-sm font-bold">
-              All 40 Rudiments Unlocked
-            </span>
-          )
+          <>
+            {unlocks.maxRudimentTier < 3 ? (
+              <Tooltip
+                content="Master Unit 2 and Unit 3 in Curriculum to unlock all 40 rudiments."
+                side="bottom"
+              >
+                <Button
+                  variant="secondary"
+                  render={<Link to="/curriculum" />}
+                  nativeButton={false}
+                >
+                  Unlock more in Curriculum
+                </Button>
+              </Tooltip>
+            ) : null}
+            <Button
+              variant="primary"
+              leadingIcon={Play}
+              render={
+                <Link
+                  to="/play"
+                  search={{ kind: "rudiment", id: firstUnlocked.id, returnTo: "/rudiments" }}
+                />
+              }
+              nativeButton={false}
+            >
+              Start rudiment
+            </Button>
+          </>
         }
       />
 
-      <div className="max-w-6xl mx-auto px-4 md:px-10 space-y-6">
-        {/* Clean Search + Family Filter Bar (Glisso Drills style) */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="h-4 w-4 text-[var(--sf-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              aria-label="Search rudiments"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search rudiments or sticking..."
-              className="w-full rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] pl-10 pr-3.5 py-2.5 text-sm font-semibold text-[var(--sf-text)] shadow-xs"
-            />
-          </div>
-
-          <StudioSegmented
-            ariaLabel="Filter rudiment family"
-            value={familyFilter}
-            onValueChange={setFamilyFilter}
-            options={[
-              { value: "all", label: "All (40)" },
-              { value: "rolls", label: "Rolls" },
-              { value: "paradiddles", label: "Paradiddles" },
-              { value: "flams", label: "Flams" },
-              { value: "drags", label: "Drags" },
-            ]}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full sm:w-72">
+          <Search
+            size={15}
+            strokeWidth={1.5}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            aria-label="Search rudiments"
+            value={query}
+            onChange={(e) => updateSearch({ q: e.target.value })}
+            placeholder="Search rudiments"
+            className="pl-9"
           />
         </div>
 
-        {/* Grouped Scannable 2-Column Family Lists (matching Glisso Drills) */}
-        {filteredByFamily.map((group) => (
-          <section key={group.id} className="space-y-2.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
-              <h2 className="text-xl font-extrabold text-[var(--sf-text)]">{group.title}</h2>
-              <span className="text-xs font-semibold text-[var(--sf-muted)]">{group.subtitle}</span>
-            </div>
-
-            <div className="sf-card p-3 md:p-4 grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-1">
-              {group.items.map((r) => {
-                const unlocked = r.tier <= unlocks.maxRudimentTier;
-                const reqUnit = r.tier === 2 ? 2 : 3;
-                const lanes = store.progress.rudimentProgress[r.id];
-                const best = Object.values(lanes ?? {}).reduce(
-                  (acc, l) => (l && l.bestBpm > acc.bestBpm ? l : acc),
-                  { bestBpm: 0, bestAccuracy: 0, attempts: 0 },
-                );
-                const medal = computeBpmMedal(best.bestBpm, r.targetBpm, best.bestAccuracy);
-
-                return (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between gap-3 py-2.5 px-2.5 rounded-xl hover:bg-[var(--sf-surface-2)]/70 transition"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono font-bold text-[var(--sf-muted)] w-7 shrink-0">
-                          #{r.number}
-                        </span>
-                        <span
-                          className={`text-sm font-extrabold truncate ${
-                            unlocked ? "text-[var(--sf-text)]" : "text-[var(--sf-muted)]"
-                          }`}
-                        >
-                          {r.name}
-                        </span>
-                      </div>
-                      <div className="pl-9 text-xs font-mono text-[var(--sf-muted)] truncate mt-0.5">
-                        {r.stickingSummary}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {unlocked ? (
-                        <>
-                          <span
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold font-mono"
-                            style={medalTokenStyle(medal)}
-                          >
-                            {medal !== "none" ? <Medal className="h-3.5 w-3.5" /> : null}
-                            {best.bestBpm > 0 ? `${best.bestBpm} BPM` : `${r.targetBpm} BPM`}
-                          </span>
-                          <Link
-                            to="/play"
-                            search={{ kind: "rudiment", id: r.id, returnTo: "/rudiments" }}
-                            className="no-underline"
-                          >
-                            <StudioButton size="sm" variant="secondary">
-                              <Play className="h-3.5 w-3.5 fill-current" />
-                              Play
-                            </StudioButton>
-                          </Link>
-                        </>
-                      ) : (
-                        <Link
-                          to="/curriculum"
-                          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold bg-[var(--sf-surface-2)] text-[var(--sf-muted)] hover:text-[var(--sf-text)] no-underline transition"
-                          title={`Master Unit ${reqUnit} or pass Placement Test to unlock`}
-                        >
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>Unit {reqUnit} →</span>
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ))}
+        <Tabs
+          selectedIndex={familyIndex}
+          onSelect={(idx) =>
+            updateSearch({ family: FAMILY_TABS[idx]?.id ?? "all", all: undefined })
+          }
+          aria-label="Filter rudiment family"
+        >
+          {FAMILY_TABS.map((tab, idx) => (
+            <TabsItem key={tab.id} index={idx} label={tab.label} />
+          ))}
+        </Tabs>
       </div>
-    </div>
+
+      {groups.length === 0 ? (
+        <div className="flex items-center justify-between gap-4 py-6">
+          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+            No rudiments match &ldquo;{query}&rdquo;.
+          </p>
+          <Button variant="secondary" size="compact" onClick={() => updateSearch({ q: "" })}>
+            Clear search
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {groups.map((group) => (
+            <section key={group.id} className="flex flex-col gap-2.5">
+              <h2
+                className={cn(typeClass("title"), "text-foreground")}
+                style={{ fontVariationSettings: fontWeights.semibold }}
+              >
+                {group.title}
+              </h2>
+
+              <CardGroup
+                orientation="inline"
+                columns={2}
+                border="outlined"
+                className="!grid-cols-1 lg:!grid-cols-2"
+              >
+                {group.items.map((r) => {
+                  const unlocked = r.tier <= unlocks.maxRudimentTier;
+                  const reqUnit = r.tier === 2 ? 2 : 3;
+                  const lanes = store.progress.rudimentProgress[r.id];
+                  const best = Object.values(lanes ?? {}).reduce(
+                    (acc, l) => (l && l.bestBpm > acc.bestBpm ? l : acc),
+                    { bestBpm: 0, bestAccuracy: 0, attempts: 0 },
+                  );
+                  const medal = computeBpmMedal(best.bestBpm, r.targetBpm, best.bestAccuracy);
+
+                  return (
+                    <Card
+                      key={r.id}
+                      label={
+                        unlocked
+                          ? `Play ${r.name}`
+                          : `${r.name} requires Unit ${reqUnit}`
+                      }
+                      onClick={() =>
+                        unlocked
+                          ? void navigate({
+                              to: "/play",
+                              search: { kind: "rudiment", id: r.id, returnTo: "/rudiments" },
+                            })
+                          : void navigate({ to: "/curriculum" })
+                      }
+                    >
+                      <CardHeader>
+                        <CardTitle>
+                          <span className="mr-2 tabular-nums text-muted-foreground">
+                            {r.number}
+                          </span>
+                          <span className={!unlocked ? "text-muted-foreground" : undefined}>
+                            {r.name}
+                          </span>
+                        </CardTitle>
+                        <CardDescription className="truncate">
+                          <span className="font-mono">
+                            {r.stickingSummary.replace(/\s*\|\s*/g, "   ")}
+                          </span>
+                        </CardDescription>
+                      </CardHeader>
+
+                      <CardFooter className="gap-2.5">
+                        {unlocked ? (
+                          <>
+                            {medal !== "none" ? (
+                              <Badge color={medalBadgeColor(medal)} variant="solid" size="compact">
+                                <span className="inline-flex items-center gap-1 capitalize">
+                                  <Medal size={12} strokeWidth={2} className="shrink-0" />
+                                  {medal}
+                                </span>
+                              </Badge>
+                            ) : null}
+                            <span
+                              className={cn(
+                                typeClass("caption"),
+                                "tabular-nums text-muted-foreground",
+                              )}
+                            >
+                              {best.bestBpm > 0 ? `${best.bestBpm} BPM` : `${r.targetBpm} BPM`}
+                            </span>
+                            <ChevronRight
+                              size={16}
+                              strokeWidth={1.5}
+                              className="shrink-0 text-muted-foreground"
+                            />
+                          </>
+                        ) : (
+                          <span
+                            className={cn(
+                              typeClass("caption"),
+                              "inline-flex items-center gap-1.5 text-muted-foreground",
+                            )}
+                          >
+                            <Lock size={14} strokeWidth={1.5} className="shrink-0" />
+                            Unit {reqUnit}
+                          </span>
+                        )}
+                      </CardFooter>
+                    </Card>
+                  );
+                })}
+              </CardGroup>
+            </section>
+          ))}
+
+          {remainingCount > 0 ? (
+            <div>
+              <Button variant="secondary" onClick={() => updateSearch({ all: true })}>
+                Show more ({remainingCount})
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </PageContainer>
   );
 }

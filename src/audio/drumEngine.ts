@@ -408,6 +408,7 @@ export class DrumAudioEngine {
   private acousticClicks: AcousticClickBank = {};
   private sampleLoadState: SampleLoadState = "idle";
   private sampleLoadPromise: Promise<void> | null = null;
+  private lastFallbackAtMs = 0;
   private loadListeners = new Set<(state: SampleLoadState) => void>();
 
   private userHitsBus: GainNode | null = null;
@@ -484,25 +485,28 @@ export class DrumAudioEngine {
       void this.ctx.resume();
     }
 
-    if (
-      this.mixer.soundKit !== "synth" &&
-      (this.sampleLoadState === "idle" || this.sampleLoadState === "fallback")
-    ) {
+    if (this.mixer.soundKit !== "synth" && this.sampleLoadState === "idle") {
       void this.preloadAcousticSamples();
     }
 
     return this.ctx;
   }
 
+  private canRetryFallback(): boolean {
+    if (this.sampleLoadState !== "fallback") return false;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+    return Date.now() - this.lastFallbackAtMs >= 15_000;
+  }
+
   hydrateMixer(patch: Partial<AudioMixerConfig>): void {
+    const prevKit = this.mixer.soundKit;
     this.mixer = clampAudioMixerConfig(patch, this.mixer);
     this.applyMixerGains(false);
-    if (
-      this.ctx &&
-      this.mixer.soundKit !== "synth" &&
-      (this.sampleLoadState === "idle" || this.sampleLoadState === "fallback")
-    ) {
-      void this.preloadAcousticSamples();
+    if (this.ctx && this.mixer.soundKit !== "synth") {
+      const kitChanged = patch.soundKit !== undefined && this.mixer.soundKit !== prevKit;
+      if (this.sampleLoadState === "idle" || (kitChanged && this.canRetryFallback())) {
+        void this.preloadAcousticSamples();
+      }
     }
   }
 
@@ -617,6 +621,7 @@ export class DrumAudioEngine {
         this.setSampleLoadState("ready");
       } else {
         this.sampleLoadPromise = null;
+        this.lastFallbackAtMs = Date.now();
         this.setSampleLoadState("fallback");
       }
     })();
@@ -673,9 +678,18 @@ export class DrumAudioEngine {
       const startGain = computeHiHatChokeStartGain(entry, when);
       if (startGain === null) continue;
       this.openHatVoices.delete(entry);
+      const midTightDecay =
+        entry.tightHoldSec !== null &&
+        entry.tightEndSec !== null &&
+        when > entry.tightHoldSec &&
+        when <= entry.tightEndSec;
       try {
         entry.gain.gain.cancelScheduledValues(when);
-        entry.gain.gain.setValueAtTime(startGain, when);
+        if (midTightDecay) {
+          entry.gain.gain.exponentialRampToValueAtTime(startGain, when);
+        } else {
+          entry.gain.gain.setValueAtTime(startGain, when);
+        }
         entry.gain.gain.exponentialRampToValueAtTime(0.0008, when + 0.028);
       } catch {
         continue;
@@ -749,7 +763,12 @@ export class DrumAudioEngine {
     this.stop();
     const seq = ++this.previewSeq;
     const ctx = this.ensureContext();
-    if (this.mixer.soundKit !== "synth" && this.sampleLoadState !== "ready") {
+    if (
+      this.mixer.soundKit !== "synth" &&
+      (this.sampleLoadState === "idle" ||
+        this.sampleLoadState === "loading" ||
+        this.canRetryFallback())
+    ) {
       await Promise.race([
         this.preloadAcousticSamples(),
         new Promise<void>((resolve) => {

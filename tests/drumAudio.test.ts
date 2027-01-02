@@ -95,9 +95,7 @@ describe("Drum Audio Domain Logic", () => {
     };
     expect(computeHiHatChokeStartGain(tightOpenHat, 1.2)).toBeCloseTo(0.6, 6);
     const midDecay = computeHiHatChokeStartGain(tightOpenHat, 1.5);
-    expect(midDecay).not.toBeNull();
-    expect(midDecay ?? 1).toBeGreaterThan(0.001);
-    expect(midDecay ?? 1).toBeLessThan(0.6);
+    expect(midDecay).toBeCloseTo(0.6 * Math.pow(0.001 / 0.6, 0.5), 6);
     expect(computeHiHatChokeStartGain(tightOpenHat, 1.7)).toBeCloseTo(0.001, 6);
   });
 

@@ -2131,8 +2131,8 @@ function useStageSessionFlow(opts: {
       const acc = peekLoopAccuracy();
       const graded = dailySession.warmUp ? false : stopPlayback(true);
       if (dailySession.warmUp) stopPlayback(false);
-      recordDailySessionOnce(timedDurationSec);
       if (!graded) {
+        recordDailySessionOnce(timedDurationSec);
         setTimedCompletion({
           elapsedSec: timedDurationSec,
           accuracy: acc,

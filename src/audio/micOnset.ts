@@ -203,6 +203,7 @@ export class MicOnsetDetector {
 
     const fullBuffer = new Float32Array(analyser.fftSize);
     const windowSize = 512;
+    let lastLevelPostMs = 0;
 
     this.pollTimerId = window.setInterval(() => {
       if (!this.active || !this.analyser) return;
@@ -215,7 +216,11 @@ export class MicOnsetDetector {
       const nowMs = ctx.currentTime * 1000;
       const result = analyzeAudioBlock(recent, nowMs, this.state, this.config);
       this.state = result.nextState;
-      callbacks.onLevel?.(result.level);
+      const wallMs = performance.now();
+      if (result.triggered || wallMs - lastLevelPostMs >= 32) {
+        lastLevelPostMs = wallMs;
+        callbacks.onLevel?.(result.level);
+      }
       if (result.triggered) {
         callbacks.onOnset(ctx.currentTime, result.amplitude);
       }

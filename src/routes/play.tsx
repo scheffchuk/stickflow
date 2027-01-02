@@ -215,12 +215,12 @@ function LockedGateView({
         />
         <div className="flex flex-col gap-1.5">
           <h1
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             {title}
           </h1>
-          <p className={cn(typeClass("body"), "text-muted-foreground")}>{requirement}</p>
+          <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>{requirement}</p>
         </div>
         <div className="flex flex-wrap justify-center gap-2 pt-2">
           {prereqLessonId ? (
@@ -749,7 +749,7 @@ function ParrotPlayView({
       score={score}
       backTo={backTo}
       hideNotation={hideNotation}
-      overrideGuideNotes={false}
+      disablePreview
       disabledPlay={parrotListening || parrotPhase === "listen"}
       primaryActionOverride={primaryAction}
       onBpmChange={setParrotBpm}

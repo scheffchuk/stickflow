@@ -107,12 +107,12 @@ function RoutineStepInspector({
             </Badge>
           </div>
           <h3
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             {step.title}
           </h3>
-          <p className={cn(typeClass("caption"), "text-muted-foreground")}>
+          <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
             {step.focusCue}
           </p>
         </div>
@@ -165,7 +165,7 @@ function RoutineStepInspector({
           >
             Steady-tempo rule
           </span>
-          <p className={cn(typeClass("caption"), "text-foreground")}>
+          <p className={cn(typeClass("caption"), "text-pretty text-foreground")}>
             {step.steadyTempoRule}
           </p>
           <span className={cn(typeClass("caption"), "mt-auto pt-2 tabular-nums text-muted-foreground")}>
@@ -257,7 +257,7 @@ function RoutinesPage() {
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+          <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>
             Timed, looped practice blocks built around clean rebound, subdivision control, and hand symmetry.
           </p>
           <Tabs
@@ -303,7 +303,7 @@ function RoutinesPage() {
                     {rec && rec.completions > 0 ? (
                       <CardAction>
                         <Badge color="emerald" variant="ghost" size="compact">
-                          {rec.completions}× done
+                          <span className="tabular-nums">{rec.completions}× done</span>
                         </Badge>
                       </CardAction>
                     ) : null}
@@ -337,12 +337,12 @@ function RoutinesPage() {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-col gap-1">
             <h2
-              className={cn(typeClass("title"), "text-foreground")}
+              className={cn(typeClass("title"), "text-balance text-foreground")}
               style={{ fontVariationSettings: fontWeights.semibold }}
             >
               {selectedRoutine.title}
             </h2>
-            <p className={cn(typeClass("caption"), "text-muted-foreground")}>
+            <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
               {selectedRoutine.subtitle}
             </p>
           </div>

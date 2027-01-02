@@ -31,6 +31,7 @@ import {
 import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
 import {
   beatToSeconds,
+  buildPreviewSampleScore,
   extractMissedMeasuresScore,
   getBarMetronomeTicks,
   sliceScoreMeasures,
@@ -405,5 +406,33 @@ describe("Hard-Locked Curriculum & Gamification", () => {
         expect(ticks[ticks.length - 1]!.beatOffset).toBeLessThan(span);
       }
     }
+  });
+
+  it("slices a short opening preview sample up to the requested bar cap", () => {
+    const eightBar = generateSightReadingScore({
+      seed: 101,
+      level: 2,
+      mode: "snare",
+      bars: 8,
+      bpm: 96,
+      timeSignature: { beats: 4, beatValue: 4 },
+    });
+    const sample = buildPreviewSampleScore(eightBar, 2);
+    expect(sample.bars).toBe(2);
+    expect(sample.notes.length).toBeGreaterThan(0);
+    expect(sample.notes.every((n) => n.beat >= 0 && n.beat < 8)).toBe(true);
+
+    const twoBar = sliceScoreMeasures(eightBar, 1, 2);
+    expect(buildPreviewSampleScore(twoBar, 2)).toBe(twoBar);
+
+    const lateOnly = {
+      ...eightBar,
+      bars: 4,
+      notes: [{ id: "late-1", beat: 8, duration: 1, piece: "snare" as const }],
+    };
+    const lateSample = buildPreviewSampleScore(lateOnly, 2);
+    expect(lateSample.bars).toBe(4);
+    expect(lateSample.notes).toHaveLength(1);
+    expect(lateSample.notes[0]?.beat).toBe(8);
   });
 });

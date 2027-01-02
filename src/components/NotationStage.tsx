@@ -25,7 +25,6 @@ export interface LiveFeedbackBanner {
   verdict: NoteVerdictKind;
   offsetMs: number | null;
   pieceLabel: string;
-  key: number;
 }
 
 export interface NotationStageHandle {
@@ -660,9 +659,8 @@ function LiveFeedbackPill({
 
   return (
     <div
-      key={liveFeedback.key}
       className={cn(
-        "sf-animate-pop pointer-events-none absolute top-2.5 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 truncate whitespace-nowrap rounded-full px-3 py-1 tabular-nums",
+        "pointer-events-none absolute top-2.5 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 truncate whitespace-nowrap rounded-full px-3 py-1 tabular-nums",
         typeClass("caption"),
       )}
       style={{
@@ -708,7 +706,7 @@ function StagePlayheadOverlay({
       {!hideNotation ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-5 z-10 w-[3px] rounded-full transition-opacity"
+          className="pointer-events-none absolute bottom-5 z-10 w-[3px] rounded-full transition-opacity duration-150 ease-[var(--ease-out)] motion-reduce:transition-none"
           style={playheadStyle}
         />
       ) : null}
@@ -716,7 +714,7 @@ function StagePlayheadOverlay({
       {countInText ? (
         <div
           className={cn(
-            "sf-animate-pop pointer-events-none absolute top-2.5 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 truncate whitespace-nowrap rounded-full bg-foreground px-3 py-1 tabular-nums text-background",
+            "pointer-events-none absolute top-2.5 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 truncate whitespace-nowrap rounded-full bg-foreground px-3 py-1 tabular-nums text-background",
             typeClass("caption"),
           )}
           style={{
@@ -780,7 +778,7 @@ function updateTrackAndProgress(params: {
     track.style.transform = `translate3d(${-(targetVisualX - playheadX)}px, 0, 0)`;
   }
   if (progressEl) {
-    progressEl.style.width = `${mapped.progressPct}%`;
+    progressEl.style.transform = `scaleX(${mapped.progressPct / 100})`;
   }
   return { activeCycle: mapped.activeCycle, cycleCount: mapped.cycleCount };
 }
@@ -1068,11 +1066,11 @@ export function NotationStage({
         </div>
       ) : null}
 
-      <div className="h-1.5 w-full bg-hover">
+      <div className="h-1.5 w-full overflow-hidden bg-hover">
         <div
           ref={progressBarRef}
-          className="h-full"
-          style={{ width: "0%", backgroundColor: "var(--fluid-accent)" }}
+          className="h-full w-full origin-left"
+          style={{ transform: "scaleX(0)", backgroundColor: "var(--fluid-accent)" }}
         />
       </div>
     </div>

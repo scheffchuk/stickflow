@@ -4,7 +4,6 @@ import {
   CalendarDays,
   Check,
   Clock,
-  Flame,
   Play,
   RotateCcw,
 } from "lucide-react";
@@ -89,7 +88,7 @@ function MilestoneBadgesDialog({
                   />
                 ) : null}
               </div>
-              <p className={cn(typeClass("caption"), "text-muted-foreground")}>
+              <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
                 {badge.description}
               </p>
             </div>
@@ -168,16 +167,19 @@ function SessionRoadmap({
                 </span>
 
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <div className="flex min-w-0 items-baseline gap-1.5">
                     <span
                       className={cn(
                         typeClass("subtitle"),
-                        "max-w-full truncate",
+                        "min-w-0 truncate",
                         done ? "text-muted-foreground" : "text-foreground",
                       )}
                       style={{ fontVariationSettings: fontWeights.semibold }}
                     >
                       {displayTitle}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground" aria-hidden="true">
+                      ·
                     </span>
                     <span className={cn(typeClass("caption"), "shrink-0 text-muted-foreground")}>
                       {step.roleLabel}
@@ -246,12 +248,12 @@ function SessionHeroCompleted({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2
-          className={cn(typeClass("display", "compact"), "text-foreground")}
+          className={cn(typeClass("display", "compact"), "text-balance text-foreground")}
           style={{ fontVariationSettings: fontWeights.semibold }}
         >
           Today&apos;s practice complete
         </h2>
-        <p className={cn(typeClass("body"), "tabular-nums text-muted-foreground")}>
+        <p className={cn(typeClass("body"), "text-pretty tabular-nums text-muted-foreground")}>
           {todayMinutes} min logged · {currentStreak}-day streak
           {sessionXp > 0 ? ` · +${sessionXp} XP from today's session` : ""}
         </p>
@@ -334,14 +336,14 @@ function SessionHeroActive({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2
-          className={cn(typeClass("display", "compact"), "text-foreground")}
+          className={cn(typeClass("display", "compact"), "text-balance text-foreground")}
           style={{ fontVariationSettings: fontWeights.semibold }}
         >
           {isFresh
             ? `Start with a ${nextStep.minutes}-minute warm-up`
             : `Up next: ${nextStep.title}`}
         </h2>
-        <p className={cn(typeClass("body"), "text-muted-foreground")}>
+        <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>
           {isFresh
             ? `${plan.totalMinutes} min guided flow · Loosen your hands first, then roll straight into today's practice.`
             : `Step ${activeStepIdx + 1} of ${plan.steps.length} · ${nextStep.subtitle}`}
@@ -404,7 +406,7 @@ function ProgressSidebar({
   return (
     <div className="flex flex-col gap-5">
       <h2
-        className={cn(typeClass("title"), "text-foreground")}
+        className={cn(typeClass("title"), "text-balance text-foreground")}
         style={{ fontVariationSettings: fontWeights.semibold }}
       >
         Progress
@@ -461,7 +463,9 @@ function ProgressSidebar({
             leadingIcon={Award}
             onClick={onOpenBadges}
           >
-            Milestones ({earnedBadgesCount}/{totalBadgesCount})
+            <span className="tabular-nums">
+              Milestones ({earnedBadgesCount}/{totalBadgesCount})
+            </span>
           </Button>
         </div>
       </div>
@@ -532,13 +536,10 @@ function HomePage() {
                 </Badge>
               ) : (
                 <Badge color="accent" variant="ghost" size="compact">
-                  <span className="inline-flex items-center gap-1">
-                    <Flame size={12} strokeWidth={2} className="shrink-0" />
-                    Today&apos;s session
-                  </span>
+                  Today&apos;s session
                 </Badge>
               )}
-              <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
                 {plan.nextUnlockSummary}
               </span>
             </div>

@@ -111,46 +111,83 @@
   }
 }
 
-.sf-hit-ripple {
-  animation: sf-ripple 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes sf-touch-ripple {
-  0% {
-    transform: translate(-50%, -50%) scale(0.32);
+@keyframes sf-ripple-fade {
+  from {
     opacity: 0.85;
   }
-  100% {
-    transform: translate(-50%, -50%) scale(1.45);
+  to {
     opacity: 0;
   }
 }
 
-.sf-touch-ripple {
-  animation: sf-touch-ripple 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sf-touch-ripple {
-    animation: none;
-    transform: translate(-50%, -50%) scale(0.9);
-    opacity: 0.45;
-  }
+.sf-hit-ripple {
+  animation: sf-ripple 240ms var(--ease-out) forwards;
 }
 
 @keyframes sf-pop {
-  0% {
+  from {
     transform: translateY(4px) scale(0.96);
     opacity: 0;
   }
-  100% {
-    transform: translateY(0) scale(1);
-    opacity: 1;
+}
+
+@keyframes sf-fade {
+  from {
+    opacity: 0;
   }
 }
 
 .sf-animate-pop {
-  animation: sf-pop 200ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  animation: sf-pop 200ms var(--ease-out) backwards;
+}
+
+.sf-kit-pad {
+  transition: transform 80ms var(--ease-out);
+}
+
+.sf-kit-pad[data-lit="true"] {
+  transform: scale(0.94);
+}
+
+.sf-dropout-pad {
+  transition:
+    transform 120ms var(--ease-out),
+    border-color 80ms ease,
+    background-color 80ms ease;
+}
+
+.sf-dropout-pad:active,
+.sf-dropout-pad[data-lit="true"] {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-hit-ripple {
+    animation-name: sf-ripple-fade;
+  }
+
+  .sf-animate-pop {
+    animation-name: sf-fade;
+  }
+
+  .sf-kit-pad {
+    transition: none;
+  }
+
+  .sf-kit-pad[data-lit="true"] {
+    transform: none;
+  }
+
+  .sf-dropout-pad {
+    transition:
+      border-color 80ms ease,
+      background-color 80ms ease;
+  }
+
+  .sf-dropout-pad:active,
+  .sf-dropout-pad[data-lit="true"] {
+    transform: none;
+  }
 }
 
 @theme inline {
@@ -344,6 +381,7 @@
 }
 
 :root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --surface-1: #FAFAFA;
   --surface-2: #FCFCFC;
   --surface-3: #FFFFFF;

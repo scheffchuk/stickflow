@@ -19,6 +19,7 @@ import { evaluateUnlocks } from "@/domain/curriculum";
 import { computeBpmMedal, type MedalTier } from "@/domain/gamification";
 import { PAS_40_RUDIMENTS, type RudimentFamily } from "@/domain/rudiments";
 import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
 import { cn } from "@/lib/utils";
 import { useStickFlowStore } from "@/storage/progressStore";
@@ -80,6 +81,7 @@ function RudimentsPage() {
   const search = Route.useSearch();
   const store = useStickFlowStore();
   const navigate = useNavigate();
+  const shape = useShape();
   const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
 
   const familyFilter: FamilyFilter = search.family ?? "all";
@@ -193,8 +195,13 @@ function RudimentsPage() {
       </div>
 
       {groups.length === 0 ? (
-        <div className="flex items-center justify-between gap-4 py-6">
-          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-4 border border-border bg-surface-3 px-4 py-4",
+            shape.container,
+          )}
+        >
+          <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>
             No rudiments match &ldquo;{query}&rdquo;.
           </p>
           <Button variant="secondary" size="compact" onClick={() => updateSearch({ q: "" })}>
@@ -206,7 +213,7 @@ function RudimentsPage() {
           {groups.map((group) => (
             <section key={group.id} className="flex flex-col gap-2.5">
               <h2
-                className={cn(typeClass("title"), "text-foreground")}
+                className={cn(typeClass("title"), "text-balance text-foreground")}
                 style={{ fontVariationSettings: fontWeights.semibold }}
               >
                 {group.title}
@@ -308,7 +315,7 @@ function RudimentsPage() {
           {remainingCount > 0 ? (
             <div>
               <Button variant="secondary" onClick={() => updateSearch({ all: true })}>
-                Show more ({remainingCount})
+                <span className="tabular-nums">Show more ({remainingCount})</span>
               </Button>
             </div>
           ) : null}

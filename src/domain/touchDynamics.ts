@@ -1,6 +1,6 @@
-export type TouchDynamicZone = "soft" | "normal" | "accent";
+type TouchDynamicZone = "soft" | "normal" | "accent";
 
-export interface TouchStrikeSample {
+interface TouchStrikeSample {
   velocity: number;
   intensity: number;
   zone: TouchDynamicZone;

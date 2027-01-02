@@ -13,7 +13,7 @@ export function PageContainer({
   return (
     <div
       className={cn(
-        "reveal-product mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8",
+        "mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-6 md:px-8 md:py-8",
         className,
       )}
     >

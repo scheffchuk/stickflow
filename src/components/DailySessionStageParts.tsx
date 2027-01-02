@@ -311,7 +311,7 @@ function TransitionSubtitle({
 }) {
   if (session.warmUp && timedCompletion) {
     return (
-      <p className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
+      <p className={cn(typeClass("caption"), "text-pretty tabular-nums text-muted-foreground")}>
         {formatElapsedLabel(timedCompletion.elapsedSec)} warm-up logged
         {timedCompletion.accuracy !== null ? ` · ${timedCompletion.accuracy}% timing` : ""}
         {session.nextStepLabel ? ` · Up next: ${session.nextStepLabel}` : ""}
@@ -320,7 +320,7 @@ function TransitionSubtitle({
   }
   if (lessonMeta && take && !passedMastery) {
     return (
-      <p className={cn(typeClass("caption"), "text-muted-foreground")}>
+      <p className={cn(typeClass("caption"), "text-pretty tabular-nums text-muted-foreground")}>
         Counted for today&apos;s routine. Score {lessonMeta.minAccuracy}%+ at{" "}
         {lessonMeta.targetBpm} BPM whenever you&apos;re ready to unlock the next lesson.
       </p>
@@ -345,7 +345,7 @@ function TransitionSubtitle({
   }
   if (timedCompletion) {
     return (
-      <p className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
+      <p className={cn(typeClass("caption"), "text-pretty tabular-nums text-muted-foreground")}>
         {formatElapsedLabel(timedCompletion.elapsedSec)} practice block completed.
       </p>
     );
@@ -486,7 +486,7 @@ export function SessionTransitionCard({
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2
-                className={cn(typeClass("title"), "tabular-nums text-foreground")}
+                className={cn(typeClass("title"), "text-balance tabular-nums text-foreground")}
                 style={{ fontVariationSettings: fontWeights.semibold }}
               >
                 {vm.headline}

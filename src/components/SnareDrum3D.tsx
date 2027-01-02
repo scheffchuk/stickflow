@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PadFlashState } from "@/components/KitMonitor";
+import { SNARE_CAMERA } from "@/components/snare3d/snareGeometry";
 import type { Snare3DRendererHandle } from "@/components/snare3d/snareRenderer";
 import { useResolvedTheme } from "@/components/theme-provider";
 import { InstrumentPad } from "@/components/ui/instrument-pad";
@@ -11,13 +12,11 @@ import { cn } from "@/lib/utils";
 interface SnareDrum3DProps {
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
-  compactOnMobile?: boolean;
 }
 
 export function SnareDrum3D({
   activeFlashes,
   onTriggerPad,
-  compactOnMobile = false,
 }: SnareDrum3DProps) {
   const shape = useShape();
   const resolvedTheme = useResolvedTheme();
@@ -119,18 +118,15 @@ export function SnareDrum3D({
 
   return (
     <div
-      className={cn(
-        "relative w-full shrink-0",
-        compactOnMobile ? "max-w-[260px] sm:max-w-[460px]" : "max-w-[460px]",
-      )}
-      style={{ aspectRatio: "920 / 490" }}
+      className="relative w-full max-w-[540px] shrink-0"
+      style={{ aspectRatio: String(SNARE_CAMERA.aspectRatio) }}
       data-snare-renderer={renderMode}
     >
       <canvas
         ref={canvasRef}
         aria-hidden="true"
         className={cn(
-          "block h-full w-full pointer-events-none transition-opacity duration-150",
+          "block h-full w-full pointer-events-none transition-opacity duration-150 motion-reduce:transition-none",
           renderMode === "webgpu" ? "opacity-100" : "opacity-0",
         )}
       />
@@ -142,7 +138,7 @@ export function SnareDrum3D({
           if (e.detail === 0) onTriggerPad("snare", "L", 104);
         }}
         className={cn(
-          "absolute left-[18%] top-[24%] h-[62%] w-[32%] cursor-pointer touch-none bg-transparent",
+          "absolute left-[14%] top-[10%] h-[74%] w-[36%] cursor-pointer touch-none bg-transparent",
           shape.container,
         )}
       />
@@ -153,7 +149,7 @@ export function SnareDrum3D({
           if (e.detail === 0) onTriggerPad("snare", "R", 104);
         }}
         className={cn(
-          "absolute right-[18%] top-[24%] h-[62%] w-[32%] cursor-pointer touch-none bg-transparent",
+          "absolute right-[14%] top-[10%] h-[74%] w-[36%] cursor-pointer touch-none bg-transparent",
           shape.container,
         )}
       />

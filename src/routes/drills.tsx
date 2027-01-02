@@ -7,7 +7,6 @@ import {
   Lock,
   Play,
   RefreshCw,
-  Share2,
 } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { getDrumAudioEngine } from "@/audio/drumEngine";
@@ -245,6 +244,7 @@ function DropoutDrillView({
   const startSecRef = useRef(0);
   const silentTimerRef = useRef<number | null>(null);
   const finishTimerRef = useRef<number | null>(null);
+  const tapPulseTimerRef = useRef<number | null>(null);
   const clickBars = 2;
 
   const stopDropout = useCallback(() => {
@@ -257,6 +257,11 @@ function DropoutDrillView({
       window.clearTimeout(finishTimerRef.current);
       finishTimerRef.current = null;
     }
+    if (tapPulseTimerRef.current !== null) {
+      window.clearTimeout(tapPulseTimerRef.current);
+      tapPulseTimerRef.current = null;
+    }
+    setTapPulse(false);
     setRunning(false);
   }, []);
 
@@ -306,7 +311,13 @@ function DropoutDrillView({
     engine.ensureContext();
     engine.triggerPiece("snare", { velocity: 90 });
     setTapPulse(true);
-    window.setTimeout(() => setTapPulse(false), 110);
+    if (tapPulseTimerRef.current !== null) {
+      window.clearTimeout(tapPulseTimerRef.current);
+    }
+    tapPulseTimerRef.current = window.setTimeout(() => {
+      tapPulseTimerRef.current = null;
+      setTapPulse(false);
+    }, 110);
     if (!running) return;
     tapTimesRef.current.push(engine.nowSec() - startSecRef.current);
   };
@@ -366,7 +377,7 @@ function DropoutDrillView({
               </Link>
             ) : null}
           </div>
-          <div className="max-w-full overflow-x-auto">
+          <div className="scroll-fade-x max-w-full overflow-x-auto">
             <Tabs
               selectedIndex={silentIndex}
               onSelect={(idx) => {
@@ -389,12 +400,13 @@ function DropoutDrillView({
       </div>
 
       <InstrumentPad
+        data-lit={tapPulse ? "true" : undefined}
         onPointerDown={(e) => {
           e.preventDefault();
           registerTap();
         }}
         className={cn(
-          "flex min-h-[168px] w-full cursor-pointer select-none flex-col items-center justify-center gap-3 border bg-surface-3 p-6 text-center text-foreground transition-colors duration-80",
+          "sf-dropout-pad flex min-h-[168px] w-full cursor-pointer select-none flex-col items-center justify-center gap-3 border bg-surface-3 p-6 text-center text-foreground",
           shape.container,
         )}
         style={{
@@ -506,7 +518,7 @@ function ParrotSetupView({
 
       <div className="flex flex-col gap-2">
         <span className={cn(typeClass("caption"), "text-muted-foreground")}>Level</span>
-        <div className="max-w-full overflow-x-auto">
+        <div className="scroll-fade-x max-w-full overflow-x-auto">
           <Tabs
             selectedIndex={parrotLevel - 1}
             onSelect={(idx) => {
@@ -550,6 +562,7 @@ function PolyrhythmSetupView({
   onBack: () => void;
 }) {
   const navigate = useNavigate();
+  const shape = useShape();
   const polyMode: ScoreMode = search.mode ?? "snare";
   const polyRatio: PolyrhythmRatio = search.ratio ?? "3:2";
   const polyStage: PolyrhythmStage = search.stage ?? 1;
@@ -585,11 +598,16 @@ function PolyrhythmSetupView({
       </div>
 
       {!unlocks.polyrhythmUnlocked ? (
-        <div className="flex flex-col items-start gap-4 border border-border p-6">
+        <div
+          className={cn(
+            "flex flex-col items-start gap-4 border border-border bg-surface-3 p-6",
+            shape.container,
+          )}
+        >
           <div className="flex items-center gap-2 text-foreground">
             <Lock size={16} strokeWidth={1.5} className="shrink-0 text-muted-foreground" />
             <h2
-              className={typeClass("title")}
+              className={cn(typeClass("title"), "text-balance")}
               style={{ fontVariationSettings: fontWeights.semibold }}
             >
               Requires Unit 3 mastery or Placement test stage 2
@@ -716,7 +734,7 @@ function SightReadingSection({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h2
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             Sight-reading
@@ -751,7 +769,7 @@ function SightReadingSection({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="max-w-full overflow-x-auto">
+        <div className="scroll-fade-x max-w-full overflow-x-auto">
           <Tabs
             size="compact"
             selectedIndex={srLevel - 1}
@@ -847,8 +865,7 @@ function SightReadingSection({
             <Button
               variant="ghost"
               size="compact"
-              leadingIcon={copiedLink ? Check : Share2}
-              trailingIcon={copiedLink ? undefined : Copy}
+              leadingIcon={copiedLink ? Check : Copy}
               onClick={() => void copySightChallenge()}
             >
               {copiedLink ? "Link copied" : "Copy link"}
@@ -901,7 +918,7 @@ function SpecialtyDrillsGrid({
   return (
     <section className="flex flex-col gap-3">
       <h2
-        className={cn(typeClass("title"), "text-foreground")}
+        className={cn(typeClass("title"), "text-balance text-foreground")}
         style={{ fontVariationSettings: fontWeights.semibold }}
       >
         Focused drills
@@ -929,7 +946,7 @@ function SpecialtyDrillsGrid({
               <CardDescription>{card.desc}</CardDescription>
             </CardHeader>
             <CardFooter className="justify-between">
-              <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
                 {card.status}
               </span>
               <ChevronRight

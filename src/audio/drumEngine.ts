@@ -228,7 +228,7 @@ export interface TransportScheduleOptions {
   muteClickRange?: { startBeat: number; endBeat: number };
   onComplete?: () => void;
   onCycleComplete?: (cycleIndex: number) => void;
-  onGuideHit?: (note: DrumNote) => void;
+  onGuideHit?: (note: DrumNote, whenSec: number) => void;
 }
 
 export class DrumAudioEngine {
@@ -445,7 +445,7 @@ export class DrumAudioEngine {
             whenSec: noteSec,
             grace: note.grace,
           });
-          if (opts.onGuideHit) opts.onGuideHit(note);
+          if (opts.onGuideHit) opts.onGuideHit(note, noteSec);
           nextNoteIdx += 1;
         }
       }

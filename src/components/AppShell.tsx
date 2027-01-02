@@ -275,7 +275,7 @@ function MobileTabBar({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-[var(--z-sticky,30)] grid grid-cols-5 border-t border-border bg-surface-2/95 px-1.5 py-1.5 backdrop-blur-md md:hidden"
+      className="fixed inset-x-0 bottom-0 z-[var(--z-sticky,30)] grid grid-cols-5 border-t border-border bg-surface-2/95 px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
     >
       {MOBILE_TABS.map((item) => {
         const Icon = item.icon;
@@ -416,7 +416,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </SidebarInsetTopbar>
 
-        <main className="min-w-0 flex-1 pb-20 md:pb-10">{children}</main>
+        <main className="min-w-0 flex-1 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-10">{children}</main>
       </SidebarInset>
 
       <MobileTabBar pathname={pathname} />

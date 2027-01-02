@@ -462,6 +462,24 @@ export function sliceScoreMeasures(score: DrumScore, startBar: number, endBar: n
   };
 }
 
+export function buildPreviewSampleScore(score: DrumScore, maxBars = 2): DrumScore {
+  const limit = Math.max(1, Math.floor(maxBars));
+  if (score.bars <= limit) return score;
+
+  const barBeats = beatsPerMeasure(score.timeSignature);
+  const sampleEndBeat = limit * barBeats;
+  const hasOpeningNotes = score.notes.some((n) => n.beat < sampleEndBeat - 1e-4);
+
+  if (hasOpeningNotes || score.notes.length === 0) {
+    return sliceScoreMeasures(score, 1, limit);
+  }
+
+  const earliestBeat = Math.min(...score.notes.map((n) => n.beat));
+  const firstNoteBar = Math.max(1, Math.floor(earliestBeat / barBeats) + 1);
+  const targetEndBar = Math.min(score.bars, firstNoteBar + limit - 1);
+  return sliceScoreMeasures(score, 1, targetEndBar);
+}
+
 export function extractMissedMeasuresScore(
   score: DrumScore,
   missedBars: readonly number[],

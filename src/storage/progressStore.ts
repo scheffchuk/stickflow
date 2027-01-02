@@ -50,7 +50,6 @@ export interface UserPreferences {
   showBeginnerOverlay: boolean;
   showStickingLabels: boolean;
   showCountSyllables: boolean;
-  playGuideNotes: boolean;
   leaderboardOptIn: boolean;
 }
 
@@ -120,7 +119,6 @@ function createInitialState(): LocalStoreState {
       showBeginnerOverlay: false,
       showStickingLabels: true,
       showCountSyllables: false,
-      playGuideNotes: true,
       leaderboardOptIn: false,
     },
     customScores: [],

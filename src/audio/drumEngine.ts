@@ -1,3 +1,4 @@
+import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatToSeconds,
   beatsPerMeasure,
@@ -25,6 +26,7 @@ interface DrumSampleBank {
   "ride-bell": Record<VelocityLayer, AudioBuffer>;
   clickHigh: AudioBuffer;
   clickLow: AudioBuffer;
+  clickSub: AudioBuffer;
 }
 
 function seededNoise(seed: number): () => number {
@@ -210,6 +212,7 @@ function createSampleBank(ctx: BaseAudioContext): DrumSampleBank {
     ),
     clickHigh: synthClick(ctx, 1650),
     clickLow: synthClick(ctx, 1120),
+    clickSub: synthClick(ctx, 880),
   };
 }
 
@@ -218,6 +221,7 @@ export interface TransportScheduleOptions {
   bpm: number;
   countInBars: number;
   playMetronome: boolean;
+  metronomeSubdivision?: MetronomeSubdivision;
   playGuideNotes: boolean;
   loop: boolean;
   muteClickRange?: { startBeat: number; endBeat: number };
@@ -321,6 +325,15 @@ export class DrumAudioEngine {
     this.playSingleBuffer(ctx, master, accented ? bank.clickHigh : bank.clickLow, when, accented ? 0.8 : 0.55);
   }
 
+  triggerSubdivisionClick(whenSec?: number): void {
+    const ctx = this.ensureContext();
+    const bank = this.bank;
+    const master = this.masterGain;
+    if (!bank || !master) return;
+    const when = Math.max(ctx.currentTime, whenSec ?? ctx.currentTime);
+    this.playSingleBuffer(ctx, master, bank.clickSub, when, 0.3);
+  }
+
   private playSingleBuffer(
     ctx: AudioContext,
     destination: AudioNode,
@@ -362,7 +375,8 @@ export class DrumAudioEngine {
     this.playStartSec = this.transportStartSec + countInBeats * secPerBeat;
     const totalPlaySec = scoreBeats * secPerBeat;
 
-    let nextClickBeat = -countInBeats;
+    const subdivision = opts.metronomeSubdivision ?? 1;
+    let nextClickTick = -countInBeats * subdivision;
     let nextNoteIdx = 0;
     let cycleIndex = 0;
     let completedCycles = 0;
@@ -374,13 +388,15 @@ export class DrumAudioEngine {
       const horizon = now + lookaheadSec;
 
       while (true) {
-        const beatTimeSec = this.playStartSec + nextClickBeat * secPerBeat;
+        const beat = nextClickTick / subdivision;
+        const beatTimeSec = this.playStartSec + beat * secPerBeat;
         if (beatTimeSec > horizon) break;
 
-        if (!opts.loop && nextClickBeat >= scoreBeats) break;
+        if (!opts.loop && beat >= scoreBeats - 1e-6) break;
 
-        const beatInCycle = ((nextClickBeat % scoreBeats) + scoreBeats) % scoreBeats;
-        const isCountIn = nextClickBeat < 0;
+        const beatInCycle = ((beat % scoreBeats) + scoreBeats) % scoreBeats;
+        const isCountIn = nextClickTick < 0;
+        const isWholeBeat = ((nextClickTick % subdivision) + subdivision) % subdivision === 0;
         const isMuted =
           !isCountIn &&
           opts.muteClickRange &&
@@ -388,11 +404,15 @@ export class DrumAudioEngine {
           beatInCycle < opts.muteClickRange.endBeat;
 
         if (opts.playMetronome && !isMuted) {
-          const beatInBar = ((Math.round(nextClickBeat) % barBeats) + barBeats) % barBeats;
-          this.triggerClick(beatInBar === 0, beatTimeSec);
+          if (isWholeBeat) {
+            const beatInBar = ((Math.round(beat) % barBeats) + barBeats) % barBeats;
+            this.triggerClick(beatInBar === 0, beatTimeSec);
+          } else if (!isCountIn) {
+            this.triggerSubdivisionClick(beatTimeSec);
+          }
         }
 
-        nextClickBeat += 1;
+        nextClickTick += 1;
       }
 
       if (opts.playGuideNotes) {

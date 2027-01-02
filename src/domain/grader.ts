@@ -65,6 +65,8 @@ export interface PerformanceResult {
   calibrationHintMs: number | null;
   missedBars: number[];
   passedMastery: boolean;
+  dynamicConsistencyPct: number | null;
+  accentContrastOk: boolean | null;
   evaluations: NoteEvaluation[];
 }
 
@@ -165,6 +167,8 @@ export function gradePerformance(
 
   const usedHitIndices = new Set<number>();
   const evaluations: NoteEvaluation[] = [];
+  const matchedRegularVelocities: number[] = [];
+  const matchedAccentVelocities: number[] = [];
 
   for (const exp of expected) {
     let bestHitIdx = -1;
@@ -207,6 +211,13 @@ export function gradePerformance(
 
     usedHitIndices.add(bestHitIdx);
     const matchedHit = normalizedHits[bestHitIdx]!;
+    if (options.inputLane !== "keys" && Number.isFinite(matchedHit.velocity)) {
+      if (exp.note.accent) {
+        matchedAccentVelocities.push(matchedHit.velocity);
+      } else if (!exp.note.ghost) {
+        matchedRegularVelocities.push(matchedHit.velocity);
+      }
+    }
     const roundedOffset = Math.round(bestOffsetMs);
     const pieceMatch =
       options.inputLane === "mic" ||
@@ -311,6 +322,32 @@ export function gradePerformance(
     }
   }
 
+  let dynamicConsistencyPct: number | null = null;
+  if (options.inputLane !== "keys" && matchedRegularVelocities.length >= 4) {
+    const meanVel =
+      matchedRegularVelocities.reduce((acc, v) => acc + v, 0) / matchedRegularVelocities.length;
+    if (meanVel > 0) {
+      const velVar =
+        matchedRegularVelocities.reduce((acc, v) => acc + (v - meanVel) ** 2, 0) /
+        matchedRegularVelocities.length;
+      const cv = Math.sqrt(velVar) / meanVel;
+      dynamicConsistencyPct = Math.max(0, Math.min(100, Math.round((1 - cv * 1.4) * 100)));
+    }
+  }
+
+  let accentContrastOk: boolean | null = null;
+  if (
+    options.inputLane !== "keys" &&
+    matchedAccentVelocities.length >= 2 &&
+    matchedRegularVelocities.length >= 2
+  ) {
+    const avgAccent =
+      matchedAccentVelocities.reduce((acc, v) => acc + v, 0) / matchedAccentVelocities.length;
+    const avgRegular =
+      matchedRegularVelocities.reduce((acc, v) => acc + v, 0) / matchedRegularVelocities.length;
+    accentContrastOk = avgAccent >= avgRegular + 12;
+  }
+
   return {
     scoreId: score.id,
     bpm,
@@ -330,6 +367,8 @@ export function gradePerformance(
     calibrationHintMs,
     missedBars: [...missedBarSet].sort((a, b) => a - b),
     passedMastery: accuracy >= 85,
+    dynamicConsistencyPct,
+    accentContrastOk,
     evaluations,
   };
 }

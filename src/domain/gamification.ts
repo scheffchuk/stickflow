@@ -1,5 +1,10 @@
 import type { LessonProgressRecord, UnlockState } from "./curriculum";
+import {
+  ALL_DIMITRI_LESSONS,
+  evaluateDimitriUnlocks,
+} from "./dimitriCurriculum";
 import type { PerformanceResult, TakeGrade } from "./grader";
+import type { RoutineProgressRecord } from "./routines";
 import { PAS_40_RUDIMENTS } from "./rudiments";
 import type { InputLane } from "./score";
 
@@ -147,6 +152,7 @@ export interface UserProgressSnapshot {
   placementLevel: number;
   lessonProgress: Record<string, LessonProgressRecord>;
   rudimentProgress: Record<string, Partial<Record<InputLane, RudimentLaneStats>>>;
+  routineProgress?: Record<string, RoutineProgressRecord>;
   completedDailyDates: string[];
   dropoutBestBars: number;
   parrotClears: number;
@@ -187,6 +193,14 @@ export function evaluateBadges(
     0,
     ...Object.values(snapshot.rudimentProgress["single-paradiddle"] ?? {}).map((l) => l?.bestBpm ?? 0),
   );
+  const routineRecords = Object.values(snapshot.routineProgress ?? {});
+  const totalRoutineCompletions = routineRecords.reduce((acc, rec) => acc + rec.completions, 0);
+  const foundationsCompleted =
+    (snapshot.routineProgress?.["beginner-foundations"]?.completions ?? 0) >= 1;
+  const dimitriUnlocks = evaluateDimitriUnlocks(snapshot.lessonProgress, snapshot.placementLevel);
+  const dimitriMasteredCount = ALL_DIMITRI_LESSONS.filter((l) =>
+    dimitriUnlocks.masteredLessonIds.has(l.id),
+  ).length;
 
   return [
     { id: "first-take", title: "First Groove", description: "Complete your very first scored take.", category: "consistency", earned: snapshot.totalTakes >= 1 },
@@ -213,6 +227,11 @@ export function evaluateBadges(
     { id: "dropout-8", title: "Internal Clock", description: "Survive 8 silent bars in Dropout.", category: "timing", earned: snapshot.dropoutBestBars >= 8 },
     { id: "dropout-16", title: "Human Click Track", description: "Survive 16+ silent bars in Dropout.", category: "timing", earned: snapshot.dropoutBestBars >= 16 },
     { id: "speed-ramp", title: "Tempo Climber", description: "Trigger 3 automatic BPM bumps in Speed Trainer.", category: "timing", earned: snapshot.speedTrainerBumps >= 3 },
+    { id: "routine-first", title: "Routine Builder", description: "Complete a full guided practice routine.", category: "consistency", earned: totalRoutineCompletions >= 1 },
+    { id: "routine-foundations", title: "Solid Foundation", description: "Complete the Beginner Hand Foundations routine.", category: "consistency", earned: foundationsCompleted },
+    { id: "dimitri-u1", title: "Rebound Disciplined", description: "Master Unit 1 of the Dimitri Fantini Method.", category: "curriculum", earned: dimitriUnlocks.completedUnitNumbers.has(1) },
+    { id: "dimitri-half", title: "Fantini Apprentice", description: "Master 16 lessons in the Dimitri Fantini Method.", category: "curriculum", earned: dimitriMasteredCount >= 16 },
+    { id: "dimitri-complete", title: "Fantini Method Complete", description: "Master all 8 units of the Dimitri Fantini Method.", category: "curriculum", earned: dimitriUnlocks.completedUnitNumbers.has(8) },
     { id: "creator", title: "Beat Maker", description: "Create a custom groove or import MIDI/MusicXML.", category: "creativity", earned: snapshot.customPatternsCreated + snapshot.importedScoresCount >= 1 },
   ];
 }

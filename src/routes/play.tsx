@@ -17,6 +17,11 @@ import {
   type UnlockState,
 } from "@/domain/curriculum";
 import {
+  ALL_DIMITRI_LESSONS,
+  evaluateDimitriUnlocks,
+  type CurriculumTrackId,
+} from "@/domain/dimitriCurriculum";
+import {
   buildDailyChallengeScore,
   buildParrotScore,
   buildPolyrhythmScore,
@@ -27,6 +32,13 @@ import {
   type RhythmLevel,
 } from "@/domain/generators";
 import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
+import {
+  getRoutineById,
+  getRoutineStep,
+  PRACTICE_ROUTINES,
+  scaleStepDurationSeconds,
+  type RoutineScale,
+} from "@/domain/routines";
 import type { Hand, ScoreMode, TimeSignature } from "@/domain/score";
 import {
   recordSpecialDrillCompletion,
@@ -38,6 +50,7 @@ import {
 type PlayKind =
   | "lesson"
   | "rudiment"
+  | "routine"
   | "sight"
   | "daily"
   | "poly"
@@ -48,6 +61,9 @@ type PlayKind =
 export interface PlaySearchParams {
   kind: PlayKind;
   id?: string;
+  track?: CurriculumTrackId;
+  step?: number;
+  scale?: RoutineScale;
   seed?: number;
   level?: RhythmLevel;
   mode?: ScoreMode;
@@ -64,6 +80,7 @@ export interface PlaySearchParams {
 const VALID_KINDS = new Set<PlayKind>([
   "lesson",
   "rudiment",
+  "routine",
   "sight",
   "daily",
   "poly",
@@ -71,6 +88,8 @@ const VALID_KINDS = new Set<PlayKind>([
   "custom",
   "placement",
 ]);
+
+const VALID_SCALES = new Set<RoutineScale>(["quick", "standard", "deep"]);
 
 const VALID_RATIOS = new Set<PolyrhythmRatio>(["3:2", "4:3", "5:4", "5:3", "7:4"]);
 
@@ -86,6 +105,7 @@ const DEFAULT_RETURNS: Record<PlayKind, string> = {
   lesson: "/curriculum",
   placement: "/curriculum",
   rudiment: "/rudiments",
+  routine: "/routines",
   sight: "/drills",
   poly: "/drills",
   parrot: "/drills",
@@ -104,6 +124,14 @@ export const Route = createFileRoute("/play")({
     const rawKind = typeof search.kind === "string" ? (search.kind as PlayKind) : "lesson";
     const kind: PlayKind = VALID_KINDS.has(rawKind) ? rawKind : "lesson";
     const id = typeof search.id === "string" && search.id.trim() ? search.id.trim() : undefined;
+    const track: CurriculumTrackId | undefined =
+      search.track === "dimitri" ? "dimitri" : search.track === "core" ? "core" : undefined;
+    const step =
+      search.step !== undefined ? parseIntInRange(search.step, 0, 20, 0) : undefined;
+    const scale =
+      typeof search.scale === "string" && VALID_SCALES.has(search.scale as RoutineScale)
+        ? (search.scale as RoutineScale)
+        : undefined;
     const rawSeed = Number(search.seed);
     const seed = Number.isFinite(rawSeed) ? Math.trunc(rawSeed) >>> 0 : undefined;
     const level =
@@ -137,7 +165,7 @@ export const Route = createFileRoute("/play")({
         ? search.returnTo
         : undefined;
 
-    return { kind, id, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
+    return { kind, id, track, step, scale, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
   },
   component: PlayPage,
 });
@@ -146,6 +174,7 @@ function LockedGateView({
   title,
   requirement,
   backTo,
+  track,
   prereqLessonId,
   prereqButtonLabel,
   placementStage,
@@ -153,11 +182,13 @@ function LockedGateView({
   title: string;
   requirement: string;
   backTo: string;
+  track?: CurriculumTrackId;
   prereqLessonId?: string;
   prereqButtonLabel?: string;
   placementStage?: 1 | 2 | 3;
 }) {
   const shape = useShape();
+  const isDimitri = track === "dimitri";
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center p-6">
       <div
@@ -188,7 +219,12 @@ function LockedGateView({
               render={
                 <Link
                   to="/play"
-                  search={{ kind: "lesson", id: prereqLessonId, returnTo: "/curriculum" }}
+                  search={{
+                    kind: "lesson",
+                    id: prereqLessonId,
+                    track,
+                    returnTo: "/curriculum",
+                  }}
                 />
               }
               nativeButton={false}
@@ -198,7 +234,12 @@ function LockedGateView({
           ) : (
             <Button
               variant="primary"
-              render={<Link to="/curriculum" />}
+              render={
+                <Link
+                  to="/curriculum"
+                  search={isDimitri ? { track: "dimitri" } : {}}
+                />
+              }
               nativeButton={false}
             >
               Open curriculum
@@ -210,7 +251,7 @@ function LockedGateView({
               render={
                 <Link
                   to="/play"
-                  search={{ kind: "placement", id: String(placementStage), returnTo: backTo }}
+                  search={{ kind: "placement", id: String(placementStage), track, returnTo: backTo }}
                 />
               }
               nativeButton={false}
@@ -221,7 +262,13 @@ function LockedGateView({
           <Button
             variant="ghost"
             leadingIcon={ArrowLeft}
-            render={<Link to={backTo} />}
+            render={
+              isDimitri && backTo === "/curriculum" ? (
+                <Link to="/curriculum" search={{ track: "dimitri" }} />
+              ) : (
+                <Link to={backTo} />
+              )
+            }
             nativeButton={false}
           >
             Go back
@@ -232,37 +279,54 @@ function LockedGateView({
   );
 }
 
-function getLessonLockGate(
+function getTrackLessonLockGate<T extends {
+  id: string;
+  unitNumber: number;
+  lessonNumber: number;
+  title: string;
+}>(
+  lessons: readonly T[],
   lessonId: string | undefined,
   unlocks: UnlockState,
-): {
-  lesson: (typeof ALL_CURRICULUM_LESSONS)[number];
-  idx: number;
-  lockProps: {
-    title: string;
-    requirement: string;
-    prereqLessonId: string;
-    prereqButtonLabel: string;
-    placementStage: 1 | 2 | 3;
-  } | null;
-} {
-  const lesson =
-    ALL_CURRICULUM_LESSONS.find((l) => l.id === lessonId) ?? unlocks.nextRecommendedLesson;
-  const idx = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
+  recommended: T,
+  track: CurriculumTrackId,
+) {
+  const lesson = lessons.find((l) => l.id === lessonId) ?? recommended;
+  const idx = lessons.findIndex((l) => l.id === lesson.id);
   if (unlocks.unlockedLessonIds.has(lesson.id)) {
     return { lesson, idx, lockProps: null };
   }
-  const prev = idx > 0 ? ALL_CURRICULUM_LESSONS[idx - 1] : unlocks.nextRecommendedLesson;
+  const prev = idx > 0 ? lessons[idx - 1] : recommended;
   const targetLesson =
-    prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : unlocks.nextRecommendedLesson;
-  const placementStage: 1 | 2 | 3 =
-    lesson.unitNumber <= 2 ? 1 : lesson.unitNumber <= 4 ? 2 : 3;
+    prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : recommended;
+  const placementStage: 1 | 2 | 3 | undefined =
+    track === "dimitri"
+      ? lesson.unitNumber <= 2
+        ? 1
+        : lesson.unitNumber <= 4
+          ? 2
+          : lesson.unitNumber <= 6 || (lesson.unitNumber === 7 && lesson.lessonNumber === 1)
+            ? 3
+            : undefined
+      : lesson.unitNumber <= 2
+        ? 1
+        : lesson.unitNumber <= 4
+          ? 2
+          : lesson.unitNumber <= 5 || (lesson.unitNumber === 6 && lesson.lessonNumber === 1)
+            ? 3
+            : undefined;
+  const prereqLabel = prev
+    ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})`
+    : "the previous lesson";
+  const requirement = placementStage
+    ? `Master ${prereqLabel} with ≥85% accuracy at target BPM—or pass Placement Test Stage ${placementStage}—to unlock this lesson.`
+    : `Master ${prereqLabel} with ≥85% accuracy at target BPM to unlock this lesson.`;
   return {
     lesson,
     idx,
     lockProps: {
       title: `${lesson.title} is locked`,
-      requirement: `Master ${prev ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})` : "the previous lesson"} with ≥85% accuracy at target BPM—or pass Placement Test Stage ${placementStage}—to unlock this lesson.`,
+      requirement,
       prereqLessonId: targetLesson.id,
       prereqButtonLabel:
         targetLesson.id === prev?.id
@@ -273,17 +337,97 @@ function getLessonLockGate(
   };
 }
 
-function LessonPlayView({
+function DimitriLessonPlayView({
   lessonId,
   backTo,
-  unlocks,
+  dimitriUnlocks,
 }: {
   lessonId?: string;
   backTo: string;
-  unlocks: UnlockState;
+  dimitriUnlocks: UnlockState;
 }) {
   const navigate = useNavigate();
-  const { lesson, idx, lockProps } = getLessonLockGate(lessonId, unlocks);
+  const { lesson, idx, lockProps } = getTrackLessonLockGate(
+    ALL_DIMITRI_LESSONS,
+    lessonId,
+    dimitriUnlocks,
+    dimitriUnlocks.nextRecommendedLesson as (typeof ALL_DIMITRI_LESSONS)[number],
+    "dimitri",
+  );
+  if (lockProps) {
+    return <LockedGateView {...lockProps} backTo={backTo} track="dimitri" />;
+  }
+
+  const nextLesson = idx >= 0 ? ALL_DIMITRI_LESSONS[idx + 1] : undefined;
+  const nextAction: PracticeStageNextAction | null =
+    nextLesson && dimitriUnlocks.unlockedLessonIds.has(nextLesson.id)
+      ? {
+          label: `Next: ${nextLesson.unitNumber}.${nextLesson.lessonNumber}`,
+          onClick: () =>
+            void navigate({
+              to: "/play",
+              search: {
+                kind: "lesson",
+                id: nextLesson.id,
+                track: "dimitri",
+                returnTo: backTo,
+              },
+            }),
+        }
+      : null;
+
+  return (
+    <PracticeStage
+      score={lesson.score}
+      backTo={backTo}
+      backLabel="Back to Dimitri Fantini Method"
+      onBack={
+        backTo === "/curriculum"
+          ? () => void navigate({ to: "/curriculum", search: { track: "dimitri" } })
+          : undefined
+      }
+      lessonMeta={{
+        lessonId: lesson.id,
+        targetBpm: lesson.targetBpm,
+        minAccuracy: lesson.minAccuracy,
+      }}
+      coaching={lesson.coaching}
+      nextAction={nextAction}
+    />
+  );
+}
+
+function LessonPlayView({
+  lessonId,
+  track,
+  backTo,
+  unlocks,
+  dimitriUnlocks,
+}: {
+  lessonId?: string;
+  track?: CurriculumTrackId;
+  backTo: string;
+  unlocks: UnlockState;
+  dimitriUnlocks: UnlockState;
+}) {
+  const navigate = useNavigate();
+  if (track === "dimitri" || lessonId?.startsWith("df-")) {
+    return (
+      <DimitriLessonPlayView
+        lessonId={lessonId}
+        backTo={backTo}
+        dimitriUnlocks={dimitriUnlocks}
+      />
+    );
+  }
+
+  const { lesson, idx, lockProps } = getTrackLessonLockGate(
+    ALL_CURRICULUM_LESSONS,
+    lessonId,
+    unlocks,
+    unlocks.nextRecommendedLesson,
+    "core",
+  );
   if (lockProps) {
     return <LockedGateView {...lockProps} backTo={backTo} />;
   }
@@ -315,17 +459,32 @@ function LessonPlayView({
   );
 }
 
-function PlacementPlayView({ stageId, backTo }: { stageId?: string; backTo: string }) {
+function PlacementPlayView({
+  stageId,
+  backTo,
+  track,
+}: {
+  stageId?: string;
+  backTo: string;
+  track?: CurriculumTrackId;
+}) {
   const navigate = useNavigate();
   const [passed, setPassed] = useState(false);
   const stageNum = parseIntInRange(stageId, 1, 3, 1);
   const stage =
     PLACEMENT_TEST_STAGES.find((s) => s.stage === stageNum) ?? PLACEMENT_TEST_STAGES[0]!;
+  const isDimitri = track === "dimitri";
 
   return (
     <PracticeStage
       score={stage.score}
       backTo={backTo}
+      backLabel={isDimitri ? "Back to Dimitri Fantini Method" : undefined}
+      onBack={
+        isDimitri && backTo === "/curriculum"
+          ? () => void navigate({ to: "/curriculum", search: { track: "dimitri" } })
+          : undefined
+      }
       placementMeta={{
         stage: stage.stage,
         targetBpm: stage.targetBpm,
@@ -335,7 +494,11 @@ function PlacementPlayView({ stageId, backTo }: { stageId?: string; backTo: stri
         passed
           ? {
               label: "Continue to Curriculum",
-              onClick: () => void navigate({ to: "/curriculum" }),
+              onClick: () =>
+                void navigate({
+                  to: "/curriculum",
+                  search: isDimitri ? { track: "dimitri" } : {},
+                }),
             }
           : null
       }
@@ -721,6 +884,81 @@ function ParrotPlayView({
   );
 }
 
+function RoutinePlayView({
+  search,
+  backTo,
+}: {
+  search: PlaySearchParams;
+  backTo: string;
+}) {
+  const navigate = useNavigate();
+  const routine = getRoutineById(search.id) ?? PRACTICE_ROUTINES[0]!;
+  const stepIndex = Math.max(0, Math.min(routine.steps.length - 1, search.step ?? 0));
+  const scale: RoutineScale = search.scale ?? "standard";
+  const step = getRoutineStep(routine, stepIndex);
+  const targetDurationSec = scaleStepDurationSeconds(step.defaultMinutes, scale);
+  const hasNext = stepIndex < routine.steps.length - 1;
+
+  const goToStep = (nextIdx: number) => {
+    void navigate({
+      to: "/play",
+      search: {
+        kind: "routine",
+        id: routine.id,
+        step: nextIdx,
+        scale,
+        returnTo: backTo,
+      },
+    });
+  };
+
+  const nextAction: PracticeStageNextAction = hasNext
+    ? {
+        label: `Next: ${routine.steps[stepIndex + 1]!.title}`,
+        onClick: () => goToStep(stepIndex + 1),
+      }
+    : {
+        label: "Finish routine",
+        onClick: () => void navigate({ to: "/routines", search: { routine: routine.id, scale } }),
+      };
+
+  const score =
+    search.bpm !== undefined ? { ...step.score, bpm: search.bpm } : step.score;
+
+  return (
+    <PracticeStage
+      score={score}
+      backTo={backTo}
+      backLabel={`Back to ${routine.title}`}
+      routineBlock={{
+        routineId: routine.id,
+        routineTitle: routine.title,
+        stepId: step.id,
+        stepIndex,
+        totalSteps: routine.steps.length,
+        targetDurationSec,
+        focusCue: step.focusCue,
+        checkpoints: step.checkpoints,
+        steadyTempoRule: step.steadyTempoRule,
+        recommendedSubdivision: step.recommendedSubdivision,
+        recommendCountSyllables: step.recommendCountSyllables,
+      }}
+      topBarExtra={
+        hasNext ? (
+          <Button
+            size="compact"
+            variant="secondary"
+            onClick={() => goToStep(stepIndex + 1)}
+          >
+            Skip step
+          </Button>
+        ) : null
+      }
+      nextAction={nextAction}
+    />
+  );
+}
+
 function CustomPlayView({
   customId,
   backTo,
@@ -747,15 +985,29 @@ function PlayPage() {
   const search = Route.useSearch();
   const store = useStickFlowStore();
   const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
+  const dimitriUnlocks = evaluateDimitriUnlocks(
+    store.progress.lessonProgress,
+    store.progress.placementLevel,
+  );
   const backTo = search.returnTo ?? DEFAULT_RETURNS[search.kind];
 
   switch (search.kind) {
     case "lesson":
-      return <LessonPlayView lessonId={search.id} backTo={backTo} unlocks={unlocks} />;
+      return (
+        <LessonPlayView
+          lessonId={search.id}
+          track={search.track}
+          backTo={backTo}
+          unlocks={unlocks}
+          dimitriUnlocks={dimitriUnlocks}
+        />
+      );
     case "placement":
-      return <PlacementPlayView stageId={search.id} backTo={backTo} />;
+      return <PlacementPlayView stageId={search.id} backTo={backTo} track={search.track} />;
     case "rudiment":
       return <RudimentPlayView rudimentId={search.id} backTo={backTo} unlocks={unlocks} />;
+    case "routine":
+      return <RoutinePlayView search={search} backTo={backTo} />;
     case "sight":
       return <SightPlayView search={search} backTo={backTo} unlocks={unlocks} />;
     case "daily":

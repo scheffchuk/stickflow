@@ -5,6 +5,7 @@ import {
   Drum,
   Home,
   LayoutGrid,
+  ListChecks,
   LogIn,
   LogOut,
   Sliders,
@@ -40,7 +41,7 @@ import { cn } from "@/lib/utils";
 import { hydrateLocalStore, useStickFlowStore } from "@/storage/progressStore";
 
 interface NavItemDef {
-  to: "/" | "/daily" | "/curriculum" | "/rudiments" | "/drills" | "/library";
+  to: "/" | "/routines" | "/daily" | "/curriculum" | "/rudiments" | "/drills" | "/library";
   label: string;
   icon: typeof Home;
   group: "practice" | "library";
@@ -53,6 +54,7 @@ interface SignedInUser {
 
 const NAV_ITEMS: readonly NavItemDef[] = [
   { to: "/", label: "Home", icon: Home, group: "practice" },
+  { to: "/routines", label: "Routines", icon: ListChecks, group: "practice" },
   { to: "/daily", label: "Daily", icon: CalendarDays, group: "practice" },
   { to: "/curriculum", label: "Curriculum", icon: BookOpen, group: "library" },
   { to: "/rudiments", label: "Rudiments", icon: Drum, group: "library" },
@@ -62,7 +64,13 @@ const NAV_ITEMS: readonly NavItemDef[] = [
 
 const PRACTICE_ITEMS = NAV_ITEMS.filter((i) => i.group === "practice");
 const LIBRARY_ITEMS = NAV_ITEMS.filter((i) => i.group === "library");
-const MOBILE_TABS = NAV_ITEMS.slice(0, 5);
+const MOBILE_TABS = [
+  NAV_ITEMS[0]!,
+  NAV_ITEMS[1]!,
+  NAV_ITEMS[3]!,
+  NAV_ITEMS[4]!,
+  NAV_ITEMS[5]!,
+] as const;
 
 function isNavActive(to: NavItemDef["to"], pathname: string): boolean {
   return to === "/" ? pathname === "/" : pathname.startsWith(to);
@@ -70,6 +78,7 @@ function isNavActive(to: NavItemDef["to"], pathname: string): boolean {
 
 function getRouteLabel(pathname: string): string {
   if (pathname === "/") return "Home";
+  if (pathname.startsWith("/routines")) return "Routines";
   if (pathname.startsWith("/daily")) return "Daily";
   if (pathname.startsWith("/curriculum")) return "Curriculum";
   if (pathname.startsWith("/rudiments")) return "Rudiments";

@@ -15,6 +15,7 @@ import { Route as DailyRouteImport } from './routes/daily'
 import { Route as DrillsRouteImport } from './routes/drills'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as PlayRouteImport } from './routes/play'
+import { Route as RoutinesRouteImport } from './routes/routines'
 import { Route as RudimentsRouteImport } from './routes/rudiments'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -49,6 +50,11 @@ const PlayRoute = PlayRouteImport.update({
   path: '/play',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RoutinesRoute = RoutinesRouteImport.update({
+  id: '/routines',
+  path: '/routines',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RudimentsRoute = RudimentsRouteImport.update({
   id: '/rudiments',
   path: '/rudiments',
@@ -72,6 +78,7 @@ export interface FileRoutesByFullPath {
   '/drills': typeof DrillsRoute
   '/library': typeof LibraryRoute
   '/play': typeof PlayRoute
+  '/routines': typeof RoutinesRoute
   '/rudiments': typeof RudimentsRoute
   '/settings': typeof SettingsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -83,6 +90,7 @@ export interface FileRoutesByTo {
   '/drills': typeof DrillsRoute
   '/library': typeof LibraryRoute
   '/play': typeof PlayRoute
+  '/routines': typeof RoutinesRoute
   '/rudiments': typeof RudimentsRoute
   '/settings': typeof SettingsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -95,6 +103,7 @@ export interface FileRoutesById {
   '/drills': typeof DrillsRoute
   '/library': typeof LibraryRoute
   '/play': typeof PlayRoute
+  '/routines': typeof RoutinesRoute
   '/rudiments': typeof RudimentsRoute
   '/settings': typeof SettingsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -108,6 +117,7 @@ export interface FileRouteTypes {
     | '/drills'
     | '/library'
     | '/play'
+    | '/routines'
     | '/rudiments'
     | '/settings'
     | '/api/auth/$'
@@ -119,6 +129,7 @@ export interface FileRouteTypes {
     | '/drills'
     | '/library'
     | '/play'
+    | '/routines'
     | '/rudiments'
     | '/settings'
     | '/api/auth/$'
@@ -130,6 +141,7 @@ export interface FileRouteTypes {
     | '/drills'
     | '/library'
     | '/play'
+    | '/routines'
     | '/rudiments'
     | '/settings'
     | '/api/auth/$'
@@ -142,6 +154,7 @@ export interface RootRouteChildren {
   DrillsRoute: typeof DrillsRoute
   LibraryRoute: typeof LibraryRoute
   PlayRoute: typeof PlayRoute
+  RoutinesRoute: typeof RoutinesRoute
   RudimentsRoute: typeof RudimentsRoute
   SettingsRoute: typeof SettingsRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -191,6 +204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlayRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/routines': {
+      id: '/routines'
+      path: '/routines'
+      fullPath: '/routines'
+      preLoaderRoute: typeof RoutinesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/rudiments': {
       id: '/rudiments'
       path: '/rudiments'
@@ -222,6 +242,7 @@ const rootRouteChildren: RootRouteChildren = {
   DrillsRoute: DrillsRoute,
   LibraryRoute: LibraryRoute,
   PlayRoute: PlayRoute,
+  RoutinesRoute: RoutinesRoute,
   RudimentsRoute: RudimentsRoute,
   SettingsRoute: SettingsRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

@@ -379,7 +379,7 @@ describe("Hard-Locked Curriculum & Gamification", () => {
     };
     const unlocks = evaluateUnlocks(snapshot.lessonProgress, 0);
     const badges = evaluateBadges(snapshot, unlocks);
-    expect(badges).toHaveLength(25);
+    expect(badges).toHaveLength(30);
     expect(badges.find((b) => b.id === "dropout-8")?.earned).toBe(true);
     expect(badges.find((b) => b.id === "creator")?.earned).toBe(true);
 

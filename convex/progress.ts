@@ -146,7 +146,7 @@ export const syncGuestProgress = mutation({
     }
 
     await Promise.all(
-      args.lessons.slice(0, 64).map(async (l) => {
+      args.lessons.slice(0, 128).map(async (l) => {
         const row = await ctx.db
           .query("lessonProgress")
           .withIndex("by_user_lesson", (q) => q.eq("userId", userId).eq("lessonId", l.lessonId))

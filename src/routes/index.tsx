@@ -167,23 +167,23 @@ function SessionRoadmap({
                   {done ? <Check size={13} strokeWidth={2} className="shrink-0" /> : idx + 1}
                 </span>
 
-                <div className="flex min-w-0 flex-col">
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span
                       className={cn(
                         typeClass("subtitle"),
-                        "truncate",
+                        "max-w-full truncate",
                         done ? "text-muted-foreground" : "text-foreground",
                       )}
                       style={{ fontVariationSettings: fontWeights.semibold }}
                     >
                       {displayTitle}
                     </span>
-                    <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                    <span className={cn(typeClass("caption"), "shrink-0 text-muted-foreground")}>
                       {step.roleLabel}
                     </span>
                   </div>
-                  <span className={cn(typeClass("caption"), "truncate text-muted-foreground")}>
+                  <span className={cn(typeClass("caption"), "max-w-full truncate text-muted-foreground")}>
                     {displaySubtitle}
                   </span>
                 </div>
@@ -517,7 +517,7 @@ function HomePage() {
       <section className="grid grid-cols-1 items-start gap-8 lg:grid-cols-3">
         <div
           className={cn(
-            "flex flex-col gap-5 border border-border bg-surface-3 p-5 md:p-6 lg:col-span-2",
+            "flex min-w-0 flex-col gap-5 sm:border sm:border-border sm:bg-surface-3 sm:p-5 md:p-6 lg:col-span-2",
             shape.container,
           )}
         >

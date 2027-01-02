@@ -643,7 +643,7 @@ function ParrotTopBarControls({
   const revealValues = ["stop", "bar", "scroll"] as const;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
       <Button
         size="compact"
         variant="secondary"

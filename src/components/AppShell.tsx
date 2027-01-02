@@ -363,7 +363,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
 
       <SidebarInset className="min-h-dvh">
-        <SidebarInsetTopbar className="border-b border-border/60 px-3 md:px-4">
+        <SidebarInsetTopbar className="border-b border-border/60 px-4">
           <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
             <span className={cn(typeClass("subtitle"), "truncate text-muted-foreground")}>
               {getRouteLabel(pathname)}

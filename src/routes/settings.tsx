@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { getMidiInputManager, type MidiDeviceInfo } from "@/audio/midiInput";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -237,6 +238,30 @@ function PreferencesSection({
       </h2>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              Default snare input
+            </span>
+            <Badge color="emerald" variant="ghost" size="compact">
+              Mic recommended
+            </Badge>
+          </div>
+          <Tabs
+            selectedIndex={prefs.preferredInputMode === "mic" ? 0 : 1}
+            onSelect={(idx) =>
+              updatePreferences({ preferredInputMode: idx === 0 ? "mic" : "touch" })
+            }
+            aria-label="Default snare input"
+          >
+            <TabsItem index={0} label="Microphone" />
+            <TabsItem index={1} label="Touch / Keys" />
+          </Tabs>
+          <p className={cn(typeClass("caption"), "text-muted-foreground")}>
+            Microphone detection is recommended for practicing on a real pad or acoustic snare.
+          </p>
+        </div>
+
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-1.5">
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>

@@ -389,6 +389,54 @@ export interface PlayheadAnchor {
   x: number;
 }
 
+export interface ContinuousLoopMap {
+  renderBeat: number;
+  activeCycle: 0 | 1;
+  progressPct: number;
+  cycleCount: number;
+}
+
+export function computeContinuousCycleCount(
+  barsPerCycle: number,
+  logicalBarWidth: number,
+  scale: number,
+  minLookaheadPx = 1500,
+): number {
+  const cycleVisualWidth = Math.max(1, barsPerCycle * logicalBarWidth * scale);
+  const trailingCycles = Math.max(1, Math.ceil(minLookaheadPx / cycleVisualWidth));
+  return Math.min(8, 2 + trailingCycles);
+}
+
+export function mapContinuousLoopBeat(
+  rawBeat: number | null,
+  cycleBeats: number,
+  continuous: boolean,
+): ContinuousLoopMap {
+  const safeCycle = Math.max(1, cycleBeats);
+  if (rawBeat === null) {
+    return { renderBeat: 0, activeCycle: 0, progressPct: 0, cycleCount: 0 };
+  }
+  if (!continuous) {
+    const pct = Math.max(0, Math.min(100, (Math.max(0, rawBeat) / safeCycle) * 100));
+    return { renderBeat: rawBeat, activeCycle: 0, progressPct: pct, cycleCount: 0 };
+  }
+  if (rawBeat < 0) {
+    return { renderBeat: rawBeat, activeCycle: 0, progressPct: 0, cycleCount: 0 };
+  }
+  const cycleCount = Math.floor(rawBeat / safeCycle);
+  const withinCycle = rawBeat - cycleCount * safeCycle;
+  const progressPct = Math.max(0, Math.min(100, (withinCycle / safeCycle) * 100));
+  if (cycleCount === 0) {
+    return { renderBeat: withinCycle, activeCycle: 0, progressPct, cycleCount: 0 };
+  }
+  return {
+    renderBeat: safeCycle + withinCycle,
+    activeCycle: 1,
+    progressPct,
+    cycleCount,
+  };
+}
+
 export function interpolatePlayheadX(
   beat: number,
   anchors: readonly PlayheadAnchor[],

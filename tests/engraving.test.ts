@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { CURRICULUM_UNITS } from "../src/domain/curriculum";
 import {
+  computeContinuousCycleCount,
   decomposeBeatsToDurations,
   engraveScoreBars,
   interpolatePlayheadX,
+  mapContinuousLoopBeat,
 } from "../src/domain/engraving";
 import { generateSightReadingScore, type RhythmLevel } from "../src/domain/generators";
 import { buildRudimentScore, PAS_40_RUDIMENTS } from "../src/domain/rudiments";
@@ -119,5 +121,52 @@ describe("engraving quantizer", () => {
     expect(interpolatePlayheadX(1.5, anchors, 100, 200)).toBe(380);
     expect(interpolatePlayheadX(1.25, anchors, 100, 200)).toBe(345);
     expect(interpolatePlayheadX(-1, anchors, 100, 200)).toBe(90);
+  });
+
+  it("maps continuous loop beats seamlessly from Cycle 0 into Cycle 1 without jumping back to beat 0", () => {
+    expect(computeContinuousCycleCount(2, 416, 1.0)).toBeGreaterThanOrEqual(4);
+    expect(computeContinuousCycleCount(1, 416, 1.0)).toBeGreaterThanOrEqual(5);
+
+    // Count-in and first pass play in Cycle 0
+    expect(mapContinuousLoopBeat(-2, 8, true)).toEqual({
+      renderBeat: -2,
+      activeCycle: 0,
+      progressPct: 0,
+      cycleCount: 0,
+    });
+    expect(mapContinuousLoopBeat(6, 8, true)).toEqual({
+      renderBeat: 6,
+      activeCycle: 0,
+      progressPct: 75,
+      cycleCount: 0,
+    });
+
+    // Crossing into repetition 2 continues seamlessly at beat 8 (Cycle 1)
+    expect(mapContinuousLoopBeat(8, 8, true)).toEqual({
+      renderBeat: 8,
+      activeCycle: 1,
+      progressPct: 0,
+      cycleCount: 1,
+    });
+    expect(mapContinuousLoopBeat(15.5, 8, true)).toEqual({
+      renderBeat: 15.5,
+      activeCycle: 1,
+      progressPct: 93.75,
+      cycleCount: 1,
+    });
+
+    // Repetition 3 wraps cleanly onto Cycle 1 (beat 8), matching pixel-identical Cycle 2
+    expect(mapContinuousLoopBeat(16, 8, true)).toEqual({
+      renderBeat: 8,
+      activeCycle: 1,
+      progressPct: 0,
+      cycleCount: 2,
+    });
+    expect(mapContinuousLoopBeat(26, 8, true)).toEqual({
+      renderBeat: 10,
+      activeCycle: 1,
+      progressPct: 25,
+      cycleCount: 3,
+    });
   });
 });

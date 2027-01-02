@@ -150,45 +150,61 @@ export function SessionCueStrip({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-2.5 bg-hover px-3.5 py-2",
+        "flex flex-col gap-1.5 bg-hover px-3 py-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-3.5 sm:py-2",
         shape.bg,
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 sm:flex-1">
         <SessionStepPills steps={session.stepsOverview} />
-        <span className={cn(typeClass("caption"), "min-w-0 truncate text-muted-foreground")}>
+        <span
+          className={cn(
+            typeClass("caption"),
+            "hidden min-w-0 max-w-full truncate text-muted-foreground sm:inline",
+          )}
+        >
           {session.focusCue}
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
-        {isTimed ? (
-          <span
-            className={cn(
-              typeClass("caption"),
-              "inline-flex items-center gap-1 tabular-nums text-muted-foreground",
-            )}
-            style={{ fontVariationSettings: fontWeights.semibold }}
-          >
-            <Clock size={14} strokeWidth={1.5} className="shrink-0" />
-            {blockFinished ? "Done" : formatTimerClock(remainingSec)}
-          </span>
-        ) : null}
+      <div className="flex min-w-0 items-center justify-between gap-2 sm:shrink-0 sm:justify-end">
+        <span
+          className={cn(
+            typeClass("caption"),
+            "min-w-0 flex-1 truncate text-muted-foreground sm:hidden",
+          )}
+        >
+          {session.focusCue}
+        </span>
 
-        {session.warmUp && canAdvanceWarmUpEarly ? (
-          <Button
-            variant="secondary"
-            size="compact"
-            trailingIcon={ArrowRight}
-            onClick={onAdvanceWarmUpEarly}
-          >
-            I&apos;m warm — Next
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {isTimed ? (
+            <span
+              className={cn(
+                typeClass("caption"),
+                "inline-flex items-center gap-1 tabular-nums text-muted-foreground",
+              )}
+              style={{ fontVariationSettings: fontWeights.semibold }}
+            >
+              <Clock size={14} strokeWidth={1.5} className="shrink-0" />
+              {blockFinished ? "Done" : formatTimerClock(remainingSec)}
+            </span>
+          ) : null}
+
+          {session.warmUp && canAdvanceWarmUpEarly ? (
+            <Button
+              variant="secondary"
+              size="compact"
+              trailingIcon={ArrowRight}
+              onClick={onAdvanceWarmUpEarly}
+            >
+              I&apos;m warm — Next
+            </Button>
+          ) : null}
+
+          <Button variant="ghost" size="compact" onClick={onOpenGuide}>
+            Guide
           </Button>
-        ) : null}
-
-        <Button variant="ghost" size="compact" onClick={onOpenGuide}>
-          Guide
-        </Button>
+        </div>
       </div>
     </div>
   );
@@ -467,7 +483,7 @@ export function SessionTransitionCard({
             <TransitionGradeGlyph isWarmUp={session.warmUp} take={take} />
           </div>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex min-w-0 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2
                 className={cn(typeClass("title"), "tabular-nums text-foreground")}

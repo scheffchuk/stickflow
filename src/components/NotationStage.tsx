@@ -4,8 +4,10 @@ import { typeClass } from "@/lib/type-scale";
 import { cn } from "@/lib/utils";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
+  computeContinuousCycleCount,
   engraveScoreBars,
   interpolatePlayheadX,
+  mapContinuousLoopBeat,
   type EngravedBar,
   type EngravedEvent,
   type PlayheadAnchor,
@@ -43,6 +45,7 @@ interface NotationStageProps {
   liveFeedback?: LiveFeedbackBanner | null;
   hideNotation?: boolean;
   isPlaying?: boolean;
+  continuousLoop?: boolean;
   idlePrompt?: React.ReactNode;
   theme: "dark" | "light";
 }
@@ -92,7 +95,7 @@ async function loadVexWithFonts() {
 interface StageRenderOutput {
   anchors: PlayheadAnchor[];
   idleVisualX: number | null;
-  noteElements: Map<string, SVGElement>;
+  cycleNoteElements: Map<string, SVGElement>[];
   defaultNoteColors: Map<string, string>;
   error: string | null;
 }
@@ -101,6 +104,8 @@ interface StageRenderParams {
   host: HTMLDivElement;
   score: DrumScore;
   engravedBars: readonly EngravedBar[];
+  cycleCount: number;
+  cycleBeats: number;
   evalMap: ReadonlyMap<string, NoteEvaluation>;
   bpm: number;
   effectiveTheme: "dark" | "light";
@@ -135,6 +140,8 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
     host,
     score,
     engravedBars,
+    cycleCount,
+    cycleBeats,
     evalMap,
     bpm,
     effectiveTheme,
@@ -149,7 +156,10 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
   } = params;
 
   host.innerHTML = "";
-  const noteElements = new Map<string, SVGElement>();
+  const cycleNoteElements: Map<string, SVGElement>[] = Array.from(
+    { length: cycleCount },
+    () => new Map<string, SVGElement>(),
+  );
   const defaultNoteColors = new Map<string, string>();
   const inkColor = effectiveTheme === "dark" ? "#f1f5f9" : "#111827";
   const lineColor = effectiveTheme === "dark" ? "#475569" : "#64748b";
@@ -166,6 +176,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
   let firstBarNoteStartVisualX: number | null = null;
   let error: string | null = null;
   const svgDomMap: {
+    cycleIdx: number;
     noteIds: string[];
     color: string;
     staveNote: InstanceType<typeof StaveNote>;
@@ -176,6 +187,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
     stemDir: 1 | -1,
     voiceType: "snare" | "hands" | "feet",
     barStartBeat: number,
+    cycleIdx: number,
   ) => {
     const tickables: InstanceType<typeof StaveNote>[] = [];
     const tupletBuckets = new Map<
@@ -286,7 +298,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
 
       tickables.push(staveNote);
       anchorPairs.push({ absBeat: barStartBeat + ev.beatInBar, tickable: staveNote });
-      svgDomMap.push({ noteIds: chord.map((c) => c.id), color: noteColor, staveNote });
+      svgDomMap.push({ cycleIdx, noteIds: chord.map((c) => c.id), color: noteColor, staveNote });
     }
 
     const tuplets: InstanceType<typeof Tuplet>[] = [];
@@ -305,110 +317,122 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
     return { tickables, tuplets, anchorPairs };
   };
 
-  for (const bar of engravedBars) {
-    const x = logicalStartX + bar.barIndex * logicalBarWidth;
-    const y = score.mode === "kit" ? 70 : 60;
-    const stave = new Stave(x, y, logicalBarWidth);
-    if (score.mode === "snare") {
-      stave.setConfigForLines([
-        { visible: false },
-        { visible: false },
-        { visible: true },
-        { visible: false },
-        { visible: false },
-      ]);
-    }
-    if (bar.barIndex === 0) {
-      stave.addClef("percussion");
-      stave.addTimeSignature(`${score.timeSignature.beats}/${score.timeSignature.beatValue}`);
-      stave.setTempo({ duration: "q", bpm, dots: 0 }, score.mode === "kit" ? -46 : -38);
-    }
-    stave.setMeasure(bar.barIndex + 1);
-    stave.setStyle({ strokeStyle: lineColor, fillStyle: inkColor });
-    stave.setContext(context).draw();
-    if (bar.barIndex === 0) {
-      firstBarNoteStartVisualX = stave.getNoteStartX() * scale;
-    }
+  const totalBarsRendered = cycleCount * engravedBars.length;
+  for (let cycleIdx = 0; cycleIdx < cycleCount; cycleIdx++) {
+    const cycleBeatOffset = cycleIdx * cycleBeats;
+    for (const bar of engravedBars) {
+      const absBarIndex = cycleIdx * engravedBars.length + bar.barIndex;
+      const isVeryFirstBar = absBarIndex === 0;
+      const isVeryLastBar = absBarIndex === totalBarsRendered - 1;
+      const x = logicalStartX + absBarIndex * logicalBarWidth;
+      const y = score.mode === "kit" ? 70 : 60;
+      const stave = new Stave(x, y, logicalBarWidth);
+      if (score.mode === "snare") {
+        stave.setConfigForLines([
+          { visible: false },
+          { visible: false },
+          { visible: true },
+          { visible: false },
+          { visible: false },
+        ]);
+      }
+      if (isVeryFirstBar) {
+        stave.addClef("percussion");
+        stave.addTimeSignature(`${score.timeSignature.beats}/${score.timeSignature.beatValue}`);
+        stave.setTempo({ duration: "q", bpm, dots: 0 }, score.mode === "kit" ? -46 : -38);
+      }
+      stave.setMeasure(bar.barIndex + 1);
+      stave.setStyle({ strokeStyle: lineColor, fillStyle: inkColor });
+      stave.setContext(context).draw();
+      if (isVeryFirstBar) {
+        firstBarNoteStartVisualX = stave.getNoteStartX() * scale;
+      }
 
-    const upper = buildVexTickables(
-      bar.upperVoice,
-      1,
-      score.mode === "snare" ? "snare" : "hands",
-      bar.barStartBeat,
-    );
-    const lower = bar.lowerVoice
-      ? buildVexTickables(bar.lowerVoice, -1, "feet", bar.barStartBeat)
-      : null;
+      const absBarStartBeat = cycleBeatOffset + bar.barStartBeat;
+      const upper = buildVexTickables(
+        bar.upperVoice,
+        1,
+        score.mode === "snare" ? "snare" : "hands",
+        absBarStartBeat,
+        cycleIdx,
+      );
+      const lower = bar.lowerVoice
+        ? buildVexTickables(bar.lowerVoice, -1, "feet", absBarStartBeat, cycleIdx)
+        : null;
 
-    try {
-      const upperVoice = new Voice({
-        numBeats: score.timeSignature.beats,
-        beatValue: score.timeSignature.beatValue,
-      }).setStrict(false);
-      upperVoice.addTickables(upper.tickables);
-
-      const voices: InstanceType<typeof Voice>[] = [upperVoice];
-      let lowerVoice: InstanceType<typeof Voice> | null = null;
-      if (lower && lower.tickables.length > 0) {
-        lowerVoice = new Voice({
+      try {
+        const upperVoice = new Voice({
           numBeats: score.timeSignature.beats,
           beatValue: score.timeSignature.beatValue,
         }).setStrict(false);
-        lowerVoice.addTickables(lower.tickables);
-        voices.push(lowerVoice);
+        upperVoice.addTickables(upper.tickables);
+
+        const voices: InstanceType<typeof Voice>[] = [upperVoice];
+        let lowerVoice: InstanceType<typeof Voice> | null = null;
+        if (lower && lower.tickables.length > 0) {
+          lowerVoice = new Voice({
+            numBeats: score.timeSignature.beats,
+            beatValue: score.timeSignature.beatValue,
+          }).setStrict(false);
+          lowerVoice.addTickables(lower.tickables);
+          voices.push(lowerVoice);
+        }
+
+        const upperBeams = Beam.generateBeams(upper.tickables, {
+          stemDirection: 1,
+          maintainStemDirections: true,
+          beamRests: false,
+        });
+        const lowerBeams = lower
+          ? Beam.generateBeams(lower.tickables, {
+              stemDirection: -1,
+              maintainStemDirections: true,
+              beamRests: false,
+            })
+          : [];
+
+        const formatWidth = Math.max(140, logicalBarWidth - (isVeryFirstBar ? 94 : 30));
+        new Formatter().joinVoices(voices).format(voices, formatWidth);
+
+        upperVoice.draw(context, stave);
+        if (lowerVoice) lowerVoice.draw(context, stave);
+
+        for (const beam of [...upperBeams, ...lowerBeams]) {
+          beam.setStyle({ fillStyle: inkColor, strokeStyle: inkColor });
+          beam.setContext(context).draw();
+        }
+        for (const tup of [...upper.tuplets, ...(lower?.tuplets ?? [])]) {
+          tup.setContext(context).draw();
+        }
+
+        for (const pair of [...upper.anchorPairs, ...(lower?.anchorPairs ?? [])]) {
+          const bbox = pair.tickable.getBoundingBox();
+          const centerX = bbox
+            ? (pair.tickable.getAbsoluteX() + Math.min(8, bbox.getW() * 0.35)) * scale
+            : pair.tickable.getAbsoluteX() * scale;
+          const key = Math.round(pair.absBeat * 1000) / 1000;
+          if (!measuredAnchorMap.has(key)) measuredAnchorMap.set(key, centerX);
+        }
+
+        if (isVeryLastBar) {
+          const barEndKey = Math.round((absBarStartBeat + bar.barBeats) * 1000) / 1000;
+          if (!measuredAnchorMap.has(barEndKey)) {
+            measuredAnchorMap.set(barEndKey, stave.getNoteEndX() * scale);
+          }
+        }
+      } catch (err) {
+        error = err instanceof Error ? err.message : "Unable to format bar notation";
       }
-
-      const upperBeams = Beam.generateBeams(upper.tickables, {
-        stemDirection: 1,
-        maintainStemDirections: true,
-        beamRests: false,
-      });
-      const lowerBeams = lower
-        ? Beam.generateBeams(lower.tickables, {
-            stemDirection: -1,
-            maintainStemDirections: true,
-            beamRests: false,
-          })
-        : [];
-
-      const formatWidth = Math.max(140, logicalBarWidth - (bar.barIndex === 0 ? 94 : 30));
-      new Formatter().joinVoices(voices).format(voices, formatWidth);
-
-      upperVoice.draw(context, stave);
-      if (lowerVoice) lowerVoice.draw(context, stave);
-
-      for (const beam of [...upperBeams, ...lowerBeams]) {
-        beam.setStyle({ fillStyle: inkColor, strokeStyle: inkColor });
-        beam.setContext(context).draw();
-      }
-      for (const tup of [...upper.tuplets, ...(lower?.tuplets ?? [])]) {
-        tup.setContext(context).draw();
-      }
-
-      for (const pair of [...upper.anchorPairs, ...(lower?.anchorPairs ?? [])]) {
-        const bbox = pair.tickable.getBoundingBox();
-        const centerX = bbox
-          ? (pair.tickable.getAbsoluteX() + Math.min(8, bbox.getW() * 0.35)) * scale
-          : pair.tickable.getAbsoluteX() * scale;
-        const key = Math.round(pair.absBeat * 1000) / 1000;
-        if (!measuredAnchorMap.has(key)) measuredAnchorMap.set(key, centerX);
-      }
-
-      const barEndKey = Math.round((bar.barStartBeat + bar.barBeats) * 1000) / 1000;
-      if (!measuredAnchorMap.has(barEndKey)) {
-        measuredAnchorMap.set(barEndKey, stave.getNoteEndX() * scale);
-      }
-    } catch (err) {
-      error = err instanceof Error ? err.message : "Unable to format bar notation";
     }
   }
 
   for (const item of svgDomMap) {
     const svgEl = item.staveNote.getSVGElement();
     if (!svgEl) continue;
+    const cycleMap = cycleNoteElements[item.cycleIdx];
     for (const nid of item.noteIds) {
-      noteElements.set(nid, svgEl);
-      defaultNoteColors.set(nid, item.color);
+      cycleMap?.set(nid, svgEl);
+      if (item.cycleIdx === 0) defaultNoteColors.set(nid, item.color);
     }
   }
 
@@ -424,7 +448,7 @@ async function renderVexNotationStage(params: StageRenderParams): Promise<StageR
     idleVisualX = firstAnchorX - 18 * scale;
   }
 
-  return { anchors, idleVisualX, noteElements, defaultNoteColors, error };
+  return { anchors, idleVisualX, cycleNoteElements, defaultNoteColors, error };
 }
 
 async function renderVexNotationPreview(
@@ -638,12 +662,12 @@ function LiveFeedbackPill({
     <div
       key={liveFeedback.key}
       className={cn(
-        "sf-animate-pop pointer-events-none absolute top-3 z-30 -translate-x-1/2 rounded-full px-3 py-1 tabular-nums",
+        "sf-animate-pop pointer-events-none absolute top-2.5 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 truncate whitespace-nowrap rounded-full px-3 py-1 tabular-nums",
         typeClass("caption"),
       )}
       style={{
         left: `${playheadVisualX}px`,
-        backgroundColor: `${color}1f`,
+        backgroundColor: `color-mix(in oklab, ${color} 14%, var(--surface-3))`,
         color,
         border: `1.5px solid ${color}`,
         fontVariationSettings: fontWeights.semibold,
@@ -673,7 +697,7 @@ function StagePlayheadOverlay({
   effectiveTheme: "dark" | "light";
 }) {
   const playheadStyle = {
-    top: isCompact ? "56px" : "76px",
+    top: isCompact ? "52px" : "76px",
     left: `${playheadVisualX}px`,
     backgroundColor: "var(--fluid-accent)",
     opacity: isPlaying ? 1 : 0.7,
@@ -684,7 +708,7 @@ function StagePlayheadOverlay({
       {!hideNotation ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-5 z-20 w-[3px] rounded-full transition-opacity"
+          className="pointer-events-none absolute bottom-5 z-10 w-[3px] rounded-full transition-opacity"
           style={playheadStyle}
         />
       ) : null}
@@ -692,7 +716,7 @@ function StagePlayheadOverlay({
       {countInText ? (
         <div
           className={cn(
-            "sf-animate-pop pointer-events-none absolute top-3 z-30 -translate-x-1/2 rounded-full bg-foreground px-3 py-1 tabular-nums text-background",
+            "sf-animate-pop pointer-events-none absolute top-2.5 z-20 max-w-[calc(100%-24px)] -translate-x-1/2 truncate whitespace-nowrap rounded-full bg-foreground px-3 py-1 tabular-nums text-background",
             typeClass("caption"),
           )}
           style={{
@@ -722,6 +746,7 @@ function paintSvgNoteColor(el: SVGElement, color: string): void {
 
 function updateTrackAndProgress(params: {
   beat: number | null;
+  continuousLoop: boolean;
   track: HTMLDivElement | null;
   progressEl: HTMLDivElement | null;
   idleVisualX: number | null;
@@ -729,23 +754,35 @@ function updateTrackAndProgress(params: {
   playheadX: number;
   scale: number;
   totalScoreBeats: number;
-}): void {
-  const { beat, track, progressEl, idleVisualX, anchors, playheadX, scale, totalScoreBeats } =
-    params;
+}): { activeCycle: 0 | 1; cycleCount: number } {
+  const {
+    beat,
+    continuousLoop,
+    track,
+    progressEl,
+    idleVisualX,
+    anchors,
+    playheadX,
+    scale,
+    totalScoreBeats,
+  } = params;
+  const mapped = mapContinuousLoopBeat(beat, totalScoreBeats, continuousLoop);
   if (track) {
     const targetVisualX =
       beat === null && idleVisualX !== null
         ? idleVisualX
-        : interpolatePlayheadX(beat ?? 0, anchors, LOGICAL_PX_PER_BEAT * scale, playheadX + 60);
+        : interpolatePlayheadX(
+            mapped.renderBeat,
+            anchors,
+            LOGICAL_PX_PER_BEAT * scale,
+            playheadX + 60,
+          );
     track.style.transform = `translate3d(${-(targetVisualX - playheadX)}px, 0, 0)`;
   }
   if (progressEl) {
-    const pct =
-      beat === null
-        ? 0
-        : Math.max(0, Math.min(100, (Math.max(0, beat) / Math.max(1, totalScoreBeats)) * 100));
-    progressEl.style.width = `${pct}%`;
+    progressEl.style.width = `${mapped.progressPct}%`;
   }
+  return { activeCycle: mapped.activeCycle, cycleCount: mapped.cycleCount };
 }
 
 export function NotationStage({
@@ -759,6 +796,7 @@ export function NotationStage({
   liveFeedback,
   hideNotation = false,
   isPlaying = false,
+  continuousLoop = false,
   idlePrompt,
   theme,
 }: NotationStageProps) {
@@ -783,9 +821,12 @@ export function NotationStage({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const anchorsRef = useRef<PlayheadAnchor[]>([]);
-  const noteElementsRef = useRef<Map<string, SVGElement>>(new Map());
+  const cycleNoteElementsRef = useRef<Map<string, SVGElement>[]>([]);
+  const cycleOneVerdictsRef = useRef<Map<string, NoteVerdictKind>>(new Map());
   const defaultNoteColorRef = useRef<Map<string, string>>(new Map());
   const currentBeatRef = useRef<number | null>(null);
+  const activeCycleRef = useRef<0 | 1>(0);
+  const lastLoopCycleCountRef = useRef<number>(0);
   const idleVisualXRef = useRef<number | null>(null);
   const playheadXRef = useRef(playheadVisualX);
   const scaleRef = useRef(scale);
@@ -793,10 +834,13 @@ export function NotationStage({
   const barBeats = beatsPerMeasure(score.timeSignature);
   const totalScoreBeats = totalBeats(score);
   const logicalBarWidth = Math.max(300, Math.round(barBeats * LOGICAL_PX_PER_BEAT));
+  const renderedCycleCount = continuousLoop
+    ? computeContinuousCycleCount(score.bars, logicalBarWidth, scale)
+    : 1;
   const logicalStartX = Math.round(DESKTOP_PLAYHEAD_X / DESKTOP_SCALE);
-  const logicalWidth = logicalStartX + score.bars * logicalBarWidth + 240;
+  const logicalWidth = logicalStartX + score.bars * renderedCycleCount * logicalBarWidth + 240;
   const visualWidth = Math.ceil(logicalWidth * scale);
-  const logicalHeight = score.mode === "kit" ? 228 : 194;
+  const logicalHeight = score.mode === "kit" ? 228 : isCompact ? 180 : 194;
   const visualHeight = Math.ceil(logicalHeight * scale);
 
   const engravedBars = useMemo(() => engraveScoreBars(score), [score]);
@@ -805,10 +849,30 @@ export function NotationStage({
     [evaluations],
   );
 
+  const resetCycleColors = (cycleIdx: number) => {
+    const fallbackInk = effectiveTheme === "dark" ? "#f1f5f9" : "#111827";
+    const cycleMap = cycleNoteElementsRef.current[cycleIdx];
+    cycleMap?.forEach((el, noteId) => {
+      paintSvgNoteColor(el, defaultNoteColorRef.current.get(noteId) ?? fallbackInk);
+    });
+  };
+
+  const handOffCycleOneToZero = () => {
+    resetCycleColors(0);
+    const cycleZeroMap = cycleNoteElementsRef.current[0];
+    cycleOneVerdictsRef.current.forEach((verdict, noteId) => {
+      const el = cycleZeroMap?.get(noteId);
+      if (el) paintSvgNoteColor(el, verdictHex(verdict, effectiveTheme));
+    });
+    cycleOneVerdictsRef.current.clear();
+    resetCycleColors(1);
+  };
+
   const applyBeatPosition = (beat: number | null) => {
     currentBeatRef.current = beat;
-    updateTrackAndProgress({
+    const { activeCycle, cycleCount } = updateTrackAndProgress({
       beat,
+      continuousLoop,
       track: trackRef.current,
       progressEl: progressBarRef.current,
       idleVisualX: idleVisualXRef.current,
@@ -817,6 +881,15 @@ export function NotationStage({
       scale: scaleRef.current,
       totalScoreBeats,
     });
+    if (continuousLoop && beat !== null && cycleCount > lastLoopCycleCountRef.current) {
+      if (cycleCount >= 2) {
+        handOffCycleOneToZero();
+      }
+      lastLoopCycleCountRef.current = cycleCount;
+    } else if (beat === null || cycleCount === 0) {
+      lastLoopCycleCountRef.current = 0;
+    }
+    activeCycleRef.current = activeCycle;
   };
 
   useEffect(() => {
@@ -824,7 +897,7 @@ export function NotationStage({
     scaleRef.current = scale;
     applyBeatPosition(currentBeatRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playheadVisualX, scale]);
+  }, [playheadVisualX, scale, continuousLoop]);
 
   useImperativeHandle(
     ref,
@@ -835,19 +908,23 @@ export function NotationStage({
         setCountInText((prev) => (prev === next ? prev : next));
       },
       markNoteVerdict: (noteId: string, verdict: NoteVerdictKind) => {
-        const el = noteElementsRef.current.get(noteId);
+        const cycleIdx = activeCycleRef.current;
+        const el = cycleNoteElementsRef.current[cycleIdx]?.get(noteId);
         if (el) paintSvgNoteColor(el, verdictHex(verdict, effectiveTheme));
+        if (cycleIdx === 1) cycleOneVerdictsRef.current.set(noteId, verdict);
       },
       resetLiveMarks: () => {
-        const fallbackInk = effectiveTheme === "dark" ? "#f1f5f9" : "#111827";
-        noteElementsRef.current.forEach((el, noteId) => {
-          paintSvgNoteColor(el, defaultNoteColorRef.current.get(noteId) ?? fallbackInk);
-        });
+        cycleOneVerdictsRef.current.clear();
+        lastLoopCycleCountRef.current = 0;
+        activeCycleRef.current = 0;
+        for (let i = 0; i < cycleNoteElementsRef.current.length; i += 1) {
+          resetCycleColors(i);
+        }
         setCountInText(null);
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [effectiveTheme, totalScoreBeats],
+    [effectiveTheme, totalScoreBeats, continuousLoop],
   );
 
   useEffect(() => {
@@ -859,6 +936,8 @@ export function NotationStage({
       host,
       score,
       engravedBars,
+      cycleCount: renderedCycleCount,
+      cycleBeats: totalScoreBeats,
       evalMap,
       bpm,
       effectiveTheme,
@@ -874,10 +953,11 @@ export function NotationStage({
       .then((out) => {
         if (cancelled) return;
         setRenderError(out.error);
-        setRenderedStageKey(score.id);
+        setRenderedStageKey(`${score.id}-${renderedCycleCount}`);
         anchorsRef.current = out.anchors;
         idleVisualXRef.current = out.idleVisualX;
-        noteElementsRef.current = out.noteElements;
+        cycleNoteElementsRef.current = out.cycleNoteElements;
+        cycleOneVerdictsRef.current.clear();
         defaultNoteColorRef.current = out.defaultNoteColors;
         applyBeatPosition(isPlaying ? currentBeatRef.current : null);
       })
@@ -900,21 +980,23 @@ export function NotationStage({
     logicalBarWidth,
     logicalHeight,
     logicalStartX,
+    renderedCycleCount,
     scale,
     score,
     showBeginnerOverlay,
     showCountSyllables,
     showStickingLabels,
+    totalScoreBeats,
     visualHeight,
     visualWidth,
   ]);
 
-  const stageLoading = !hideNotation && renderedStageKey !== score.id;
+  const stageLoading = !hideNotation && renderedStageKey !== `${score.id}-${renderedCycleCount}`;
 
   return (
     <div
       className={cn(
-        "relative overflow-hidden border border-border bg-surface-3 select-none",
+        "relative isolate overflow-hidden border border-border bg-surface-3 select-none",
         shape.container,
       )}
     >

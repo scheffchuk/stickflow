@@ -1,3 +1,4 @@
+import { resolveGuideMidiOut } from "@/domain/drumAudio";
 import {
   clampMidiHygieneConfig,
   createMidiHygieneState,
@@ -43,9 +44,11 @@ export class MidiInputManager {
   private hygiene: MidiHygieneConfig = { ...DEFAULT_MIDI_HYGIENE };
   private hygieneState = createMidiHygieneState();
   private recentMonitorEvents: MidiMonitorEvent[] = [];
+  private selectedOutputId: string | null = null;
   private hitListeners = new Set<HitListener>();
   private learnListener: LearnListener | null = null;
   private devicesListeners = new Set<DevicesListener>();
+  private outputsListeners = new Set<DevicesListener>();
   private monitorListeners = new Set<MonitorListener>();
 
   isSupported(): boolean {
@@ -61,9 +64,11 @@ export class MidiInputManager {
     this.access.onstatechange = () => {
       this.bindInputs();
       this.notifyDevices();
+      this.notifyOutputs();
     };
     const devices = this.getDevices();
     this.notifyDevices();
+    this.notifyOutputs();
     return devices;
   }
 
@@ -78,6 +83,37 @@ export class MidiInputManager {
       });
     }
     return list;
+  }
+
+  getOutputDevices(): MidiDeviceInfo[] {
+    if (!this.access) return [];
+    const list: MidiDeviceInfo[] = [];
+    for (const output of this.access.outputs.values()) {
+      list.push({
+        id: output.id,
+        name: output.name ?? "MIDI Output",
+        manufacturer: output.manufacturer ?? "Unknown",
+      });
+    }
+    return list;
+  }
+
+  setOutputDevice(deviceId: string | null): void {
+    this.selectedOutputId = deviceId;
+  }
+
+  sendDrumNote(piece: DrumPiece, velocity: number, delayMs = 0): void {
+    if (!this.access || !this.selectedOutputId) return;
+    const output = this.access.outputs.get(this.selectedOutputId);
+    if (!output || output.state !== "connected") return;
+    const { note, velocity: vel } = resolveGuideMidiOut(piece, velocity);
+    const startAt = performance.now() + Math.max(0, delayMs);
+    try {
+      output.send([0x99, note, vel], startAt);
+      output.send([0x89, note, 0], startAt + 60);
+    } catch {
+      return;
+    }
   }
 
   hydrateMappings(preset: MidiPresetId, customMap?: MidiMap, handMap?: MidiHandMap): void {
@@ -123,6 +159,11 @@ export class MidiInputManager {
     return () => this.devicesListeners.delete(listener);
   }
 
+  onOutputsChange(listener: DevicesListener): () => void {
+    this.outputsListeners.add(listener);
+    return () => this.outputsListeners.delete(listener);
+  }
+
   onMonitorEvent(listener: MonitorListener): () => void {
     this.monitorListeners.add(listener);
     return () => this.monitorListeners.delete(listener);
@@ -138,6 +179,11 @@ export class MidiInputManager {
   private notifyDevices(): void {
     const devices = this.getDevices();
     for (const listener of this.devicesListeners) listener(devices);
+  }
+
+  private notifyOutputs(): void {
+    const outputs = this.getOutputDevices();
+    for (const listener of this.outputsListeners) listener(outputs);
   }
 
   private bindInputs(): void {

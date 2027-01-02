@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Download, Info } from "lucide-react";
+import { Download, Info, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { getDrumAudioEngine } from "@/audio/drumEngine";
+import { getDrumAudioEngine, type SampleLoadState } from "@/audio/drumEngine";
 import { getMidiInputManager, type MidiDeviceInfo } from "@/audio/midiInput";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsItem } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
+import type { SoundKitPreset } from "@/domain/drumAudio";
 import { TIMING_WINDOWS_MS, type TimingPreset } from "@/domain/grader";
 import type { MidiMonitorEvent } from "@/domain/midiHygiene";
 import {
@@ -76,6 +77,130 @@ const MIDI_PRESET_OPTIONS: readonly { value: MidiPresetId; label: string }[] = [
   { value: "yamaha", label: "Yamaha" },
   { value: "alesis", label: "Alesis" },
 ];
+
+const SOUND_KIT_OPTIONS: readonly { value: SoundKitPreset; label: string }[] = [
+  { value: "acoustic-studio", label: "Acoustic Studio" },
+  { value: "tight-studio", label: "Tight Studio" },
+  { value: "synth", label: "Synth" },
+];
+
+function formatPercent(v: number): string {
+  return `${Math.round(v)}%`;
+}
+
+function SoundMixerSection({ prefs }: { prefs: UserPreferences }) {
+  const shape = useShape();
+  const [sampleState, setSampleState] = useState<SampleLoadState>(() =>
+    getDrumAudioEngine().getSampleLoadState(),
+  );
+
+  useEffect(() => getDrumAudioEngine().onSampleLoadStateChange(setSampleState), []);
+
+  const previewKit = () => {
+    const engine = getDrumAudioEngine();
+    engine.ensureContext();
+    void engine.playKitPreview();
+  };
+
+  const sampleBadge =
+    prefs.soundKit === "synth"
+      ? { label: "Synthesized", color: "gray" as const }
+      : sampleState === "ready"
+        ? { label: "Multi-velocity samples", color: "emerald" as const }
+        : sampleState === "loading"
+          ? { label: "Loading samples...", color: "amber" as const }
+          : sampleState === "fallback"
+            ? { label: "Synth fallback", color: "amber" as const }
+            : { label: "DRSKit studio samples", color: "gray" as const };
+
+  return (
+    <section className="flex flex-col gap-5 border-t border-border/60 pt-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2
+            className={cn(typeClass("title"), "text-balance text-foreground")}
+            style={{ fontVariationSettings: fontWeights.semibold }}
+          >
+            Sound & mixer
+          </h2>
+          <Badge color={sampleBadge.color} variant="ghost" size="compact">
+            {sampleBadge.label}
+          </Badge>
+        </div>
+        <Button variant="secondary" leadingIcon={Volume2} onClick={previewKit}>
+          Test kit
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <span className={cn(typeClass("caption"), "text-muted-foreground")}>Drum kit</span>
+        <Tabs
+          selectedIndex={Math.max(
+            0,
+            SOUND_KIT_OPTIONS.findIndex((k) => k.value === prefs.soundKit),
+          )}
+          onSelect={(idx) => {
+            const nextKit = SOUND_KIT_OPTIONS[idx]?.value ?? "acoustic-studio";
+            updatePreferences({ soundKit: nextKit });
+            getDrumAudioEngine().ensureContext();
+          }}
+          aria-label="Drum kit sound"
+        >
+          {SOUND_KIT_OPTIONS.map((opt, idx) => (
+            <TabsItem key={opt.value} index={idx} label={opt.label} />
+          ))}
+        </Tabs>
+      </div>
+
+      <div className={cn("grid grid-cols-1 gap-4 bg-hover p-4 md:grid-cols-2", shape.container)}>
+        <Slider
+          label="Your hits"
+          value={Math.round(prefs.userHitsVolume * 100)}
+          min={0}
+          max={100}
+          step={5}
+          formatValue={formatPercent}
+          onChange={(next) => {
+            if (typeof next === "number") updatePreferences({ userHitsVolume: next / 100 });
+          }}
+        />
+        <Slider
+          label="Guide track"
+          value={Math.round(prefs.guideVolume * 100)}
+          min={0}
+          max={100}
+          step={5}
+          formatValue={formatPercent}
+          onChange={(next) => {
+            if (typeof next === "number") updatePreferences({ guideVolume: next / 100 });
+          }}
+        />
+        <Slider
+          label="Metronome"
+          value={Math.round(prefs.metronomeVolume * 100)}
+          min={0}
+          max={100}
+          step={5}
+          formatValue={formatPercent}
+          onChange={(next) => {
+            if (typeof next === "number") updatePreferences({ metronomeVolume: next / 100 });
+          }}
+        />
+        <Slider
+          label="Room ambience"
+          value={Math.round(prefs.roomAmbience * 100)}
+          min={0}
+          max={100}
+          step={5}
+          formatValue={formatPercent}
+          onChange={(next) => {
+            if (typeof next === "number") updatePreferences({ roomAmbience: next / 100 });
+          }}
+        />
+      </div>
+    </section>
+  );
+}
 
 function formatLatency(ms: number): string {
   return `${ms >= 0 ? "+" : ""}${ms} ms`;
@@ -524,6 +649,9 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>(() =>
     getMidiInputManager().getDevices(),
   );
+  const [midiOutputs, setMidiOutputs] = useState<MidiDeviceInfo[]>(() =>
+    getMidiInputManager().getOutputDevices(),
+  );
   const [midiStatus, setMidiStatus] = useState<string | null>(null);
   const [learningPiece, setLearningPiece] = useState<DrumPiece | null>(null);
   const [learningHand, setLearningHand] = useState<"L" | "R" | null>(null);
@@ -534,13 +662,19 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
 
   useEffect(() => {
     const midi = getMidiInputManager();
-    return midi.onDevicesChange((list) => setMidiDevices(list));
+    const unsubIn = midi.onDevicesChange((list) => setMidiDevices(list));
+    const unsubOut = midi.onOutputsChange((list) => setMidiOutputs(list));
+    return () => {
+      unsubIn();
+      unsubOut();
+    };
   }, []);
 
   const connectMidi = async () => {
     try {
       const devices = await getMidiInputManager().connect();
       setMidiDevices(devices);
+      setMidiOutputs(getMidiInputManager().getOutputDevices());
       setMidiStatus(
         devices.length > 0
           ? devices.map((d) => d.name).join(", ")
@@ -663,6 +797,47 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
         </div>
       </div>
 
+      <div className={cn("flex flex-col gap-3 bg-hover p-4", shape.container)}>
+        <Switch
+          label="Mute local kit sound on MIDI input"
+          checked={prefs.muteMidiLocalHits}
+          onToggle={() => updatePreferences({ muteMidiLocalHits: !prefs.muteMidiLocalHits })}
+        />
+        <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
+          Silence StickFlow&apos;s built-in drum kit when monitoring your e-drum module or DAW
+          directly. Metronome and guide playback stay audible.
+        </p>
+
+        {midiOutputs.length > 0 ? (
+          <div className="flex flex-col gap-2 border-t border-border/50 pt-3">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              Guide playback MIDI output (Channel 10)
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                variant="secondary"
+                active={prefs.midiOutputId === null}
+                onClick={() => updatePreferences({ midiOutputId: null })}
+              >
+                Browser audio only
+              </Button>
+              {midiOutputs.map((out) => (
+                <Button
+                  key={out.id}
+                  size="compact"
+                  variant="secondary"
+                  active={prefs.midiOutputId === out.id}
+                  onClick={() => updatePreferences({ midiOutputId: out.id })}
+                >
+                  {out.name}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
       <MidiHygieneAndMonitorPanel prefs={prefs} />
 
       <div className="flex flex-col gap-3">
@@ -732,6 +907,7 @@ function SettingsPage() {
       <PageHeader title="Settings" />
 
       <LatencyCalibrationSection latencyOffsetMs={store.preferences.latencyOffsetMs} />
+      <SoundMixerSection prefs={store.preferences} />
       <PreferencesSection
         prefs={store.preferences}
         dailyGoalMinutes={store.progress.streak.dailyGoalMinutes}

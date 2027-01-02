@@ -4,6 +4,7 @@ import {
   createContext,
   forwardRef,
   isValidElement,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -193,6 +194,16 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     // width only, the padding stays put (see /docs/sizes).
     const compact = useSize().variant === "compact";
 
+    const popupRef = useRef<HTMLDivElement>(null);
+    const setPopupRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        popupRef.current = node;
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
+
     // No `if (!open) return null` here: Base UI's `<DialogPrimitive.Popup>`
     // handles mount/unmount itself. The close holds the unmount (see
     // usePopupExit) and the popup's onAnimationComplete releases it once the
@@ -201,6 +212,11 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     const exit = useContext(DialogExitContext);
     const exitOpen = exit?.open ?? true;
     const exitActionsRef = exit?.actionsRef;
+    useLayoutEffect(() => {
+      if (exitOpen && popupRef.current) {
+        popupRef.current.scrollTop = 0;
+      }
+    }, [exitOpen]);
     useEffect(() => {
       if (exitOpen) return;
       const id = setTimeout(
@@ -242,7 +258,8 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
           }}
         />
         <DialogPrimitive.Popup
-          ref={ref}
+          ref={setPopupRef}
+          initialFocus={popupRef}
           render={(popupProps, state) => {
             const exiting = state.transitionStatus === "ending";
             const { style: baseStyle, ...baseProps } =

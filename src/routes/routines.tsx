@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Check, ChevronRight, Clock, Play } from "lucide-react";
+import { BookOpen, Check, ChevronRight, Clock, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { NotationPreview } from "@/components/NotationStage";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
@@ -8,7 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardDescription,
   CardFooter,
   CardGroup,
@@ -30,7 +29,7 @@ import { fontWeights } from "@/lib/font-weight";
 import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
 import { cn } from "@/lib/utils";
-import { useStickFlowStore } from "@/storage/progressStore";
+import { resetRoutineProgress, useStickFlowStore } from "@/storage/progressStore";
 
 interface RoutinesSearchParams {
   routine?: string;
@@ -217,19 +216,46 @@ function RoutinesPage() {
     });
   };
 
+  const startFromBeginning = () => {
+    resetRoutineProgress(selectedRoutine.id);
+    void navigate({
+      to: "/play",
+      search: {
+        kind: "routine",
+        id: selectedRoutine.id,
+        step: 0,
+        scale,
+        returnTo: "/routines",
+      },
+    });
+  };
+
   return (
     <PageContainer>
       <PageHeader
         title="Routines"
+        titleExtra={
+          <Button
+            variant="ghost"
+            size="compact"
+            leadingIcon={BookOpen}
+            render={<Link to="/curriculum" />}
+            nativeButton={false}
+          >
+            Full curriculum (32)
+          </Button>
+        }
         actions={
           <>
-            <Button
-              variant="secondary"
-              render={<Link to="/curriculum" />}
-              nativeButton={false}
-            >
-              Full curriculum (32)
-            </Button>
+            {resumeStepIdx > 0 ? (
+              <Button
+                variant="secondary"
+                leadingIcon={RotateCcw}
+                onClick={startFromBeginning}
+              >
+                Start from step 1
+              </Button>
+            ) : null}
             <Button
               variant="primary"
               leadingIcon={Play}
@@ -301,11 +327,9 @@ function RoutinesPage() {
                       {routine.level}
                     </span>
                     {rec && rec.completions > 0 ? (
-                      <CardAction>
-                        <Badge color="emerald" variant="ghost" size="compact">
-                          <span className="tabular-nums">{rec.completions}× done</span>
-                        </Badge>
-                      </CardAction>
+                      <Badge color="emerald" variant="ghost" size="compact">
+                        <span className="tabular-nums">{rec.completions}× done</span>
+                      </Badge>
                     ) : null}
                   </div>
                   <CardTitle>{routine.title}</CardTitle>

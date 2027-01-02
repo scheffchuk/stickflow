@@ -87,9 +87,10 @@ export interface UnlockState {
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 export function getYouTubeUrl(cite: VideoCitation): string {
-  const base = YOUTUBE_ID_RE.test(cite.videoId)
-    ? `https://youtu.be/${cite.videoId}`
-    : "https://www.youtube.com/@DimitriFantini";
+  if (!YOUTUBE_ID_RE.test(cite.videoId)) {
+    return "https://www.youtube.com";
+  }
+  const base = `https://youtu.be/${cite.videoId}`;
   if (cite.startSec && cite.startSec > 0) {
     return `${base}?t=${Math.floor(cite.startSec)}`;
   }
@@ -142,7 +143,7 @@ function makeScore(options: {
     bpm: options.bpm,
     enforceSticking: options.enforceSticking ?? options.mode === "snare",
     notes: built,
-    tags: ["dimitri", ...(options.tags ?? [])],
+    tags: ["curriculum", ...(options.tags ?? [])],
   };
 }
 
@@ -219,8 +220,8 @@ function tripletGroupId(prefix: string, bar: number, beat: number): string {
 }
 
 export const CURRICULUM_PRACTICE_SYSTEM = {
-  title: "Dimitri Fantini Practice System",
-  subtitle: "Distilled from 96 drum lessons across grip, hand speed, rhythm grids, foot technique, and groove studies.",
+  title: "StickFlow Practice System",
+  subtitle: "Core practice principles across grip, hand speed, rhythm grids, foot technique, and groove studies.",
   principles: [
     "Practice makes permanent: never grind mistakes at performance tempo. Drop to Tai Chi speed (<= 50 BPM) until every stroke is clean and relaxed enough to talk while playing.",
     "Three-slice planning: split practice into focused blocks for one Technique, one Pattern, and one Coordination concept each week—revisit earlier topics on Week 4 for neural consolidation.",
@@ -289,7 +290,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u1-l1",
           title: "Whole-Note Pre-Flight Grip Check",
-          subtitle: "Fantini Method 1.1 · Check gap & back fingers",
+          subtitle: "Lesson 1.1 · Check gap & back fingers",
           mode: "snare",
           bars: 4,
           bpm: 60,
@@ -326,7 +327,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u1-l2",
           title: "Four-Stroke Control Sequence",
-          subtitle: "Fantini Method 1.2 · Full, Down, Tap, Up",
+          subtitle: "Lesson 1.2 · Full, Down, Tap, Up",
           mode: "snare",
           bars: 2,
           bpm: 50,
@@ -367,7 +368,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u1-l3",
           title: "8-on-a-Hand Rebound Isolation",
-          subtitle: "Fantini Method 1.3 · Matched stick heights",
+          subtitle: "Lesson 1.3 · Matched stick heights",
           mode: "snare",
           bars: 4,
           bpm: 76,
@@ -402,7 +403,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u1-l4",
           title: "Inside-Out Paradiddle-Diddle",
-          subtitle: "Fantini Method 1.4 · Triplet rebound flow",
+          subtitle: "Lesson 1.4 · Triplet rebound flow",
           mode: "snare",
           bars: 4,
           bpm: 60,
@@ -469,7 +470,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u2-l1",
           title: "Alternate-Lead 8ths-to-16ths",
-          subtitle: "Fantini Method 2.1 · Opposite-lead singles",
+          subtitle: "Lesson 2.1 · Opposite-lead singles",
           mode: "snare",
           bars: 4,
           bpm: 68,
@@ -506,7 +507,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u2-l2",
           title: "Single-Stroke Burst & Lead-Flip",
-          subtitle: "Fantini Method 2.2 · Relaxed burst control",
+          subtitle: "Lesson 2.2 · Relaxed burst control",
           mode: "snare",
           bars: 4,
           bpm: 75,
@@ -551,7 +552,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u2-l3",
           title: "Subdivision Tree (1s Through 8s)",
-          subtitle: "Fantini Method 2.3 · Clock-even gear shifts",
+          subtitle: "Lesson 2.3 · Clock-even gear shifts",
           mode: "snare",
           bars: 8,
           bpm: 55,
@@ -599,7 +600,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u2-l4",
           title: "Moeller Triplets Around the Kit",
-          subtitle: "Fantini Method 2.4 · Dynamic kit orchestration",
+          subtitle: "Lesson 2.4 · Dynamic kit orchestration",
           mode: "kit",
           bars: 4,
           bpm: 80,
@@ -706,7 +707,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u3-l1",
           title: "Three-Height Weak-Hand Gauge",
-          subtitle: "Fantini Method 3.1 · 1 bar R gauge, 3 bars L",
+          subtitle: "Lesson 3.1 · 1 bar R gauge, 3 bars L",
           mode: "snare",
           bars: 12,
           bpm: 70,
@@ -745,7 +746,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u3-l2",
           title: "Stone Killer Weak-Hand Singles",
-          subtitle: "Fantini Method 3.2 · Even non-accented height",
+          subtitle: "Lesson 3.2 · Even non-accented height",
           mode: "snare",
           bars: 4,
           bpm: 90,
@@ -782,7 +783,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u3-l3",
           title: "Moeller & Open-Close Hybrid",
-          subtitle: "Fantini Method 3.3 · Left-hand fluidity",
+          subtitle: "Lesson 3.3 · Left-hand fluidity",
           mode: "snare",
           bars: 4,
           bpm: 75,
@@ -824,7 +825,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u3-l4",
           title: "'1 & a' Kick & Ghost Alignment",
-          subtitle: "Fantini Method 3.4 · Zero-flam weak hand",
+          subtitle: "Lesson 3.4 · Zero-flam weak hand",
           mode: "kit",
           bars: 4,
           bpm: 80,
@@ -906,7 +907,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u4-l1",
           title: "Open-Close Doubles Parity",
-          subtitle: "Fantini Method 4.1 · Singles vs. doubles match",
+          subtitle: "Lesson 4.1 · Singles vs. doubles match",
           mode: "snare",
           bars: 4,
           bpm: 60,
@@ -943,7 +944,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u4-l2",
           title: "Inverted Doubles (Tap → Accent)",
-          subtitle: "Fantini Method 4.2 · Strong second stroke",
+          subtitle: "Lesson 4.2 · Strong second stroke",
           mode: "snare",
           bars: 4,
           bpm: 72,
@@ -990,7 +991,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u4-l3",
           title: "3/4 >R L L Open-Close Ostinato",
-          subtitle: "Fantini Method 4.3 · Hand-foot independence",
+          subtitle: "Lesson 4.3 · Hand-foot independence",
           mode: "kit",
           timeSignature: { beats: 3, beatValue: 4 },
           bars: 4,
@@ -1055,7 +1056,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u4-l4",
           title: "5-Stroke Roll Kit Workout",
-          subtitle: "Fantini Method 4.4 · Rimshots, toms & cymbals",
+          subtitle: "Lesson 4.4 · Rimshots, toms & cymbals",
           mode: "kit",
           bars: 4,
           bpm: 96,
@@ -1151,7 +1152,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u5-l1",
           title: "16th-Note Checklist Accent Grid",
-          subtitle: "Fantini Method 5.1 · Shift accent 1 → e → & → a",
+          subtitle: "Lesson 5.1 · Shift accent 1 → e → & → a",
           mode: "snare",
           bars: 4,
           bpm: 75,
@@ -1188,7 +1189,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u5-l2",
           title: "Checklist vs. Hi-Hat Ostinato",
-          subtitle: "Fantini Method 5.2 · Steady pulse vs. shifting snare",
+          subtitle: "Lesson 5.2 · Steady pulse vs. shifting snare",
           mode: "kit",
           bars: 4,
           bpm: 70,
@@ -1229,7 +1230,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u5-l3",
           title: "Triplet Rhythmic Checklist",
-          subtitle: "Fantini Method 5.3 · All 8 partial combos",
+          subtitle: "Lesson 5.3 · All 8 partial combos",
           mode: "snare",
           bars: 8,
           bpm: 70,
@@ -1291,7 +1292,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u5-l4",
           title: "Ostinato + Kick Checklist",
-          subtitle: "Fantini Method 5.4 · Four-limb unison lock",
+          subtitle: "Lesson 5.4 · Four-limb unison lock",
           mode: "kit",
           bars: 4,
           bpm: 50,
@@ -1366,7 +1367,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u6-l1",
           title: "Slide Foundation: R L K K & L R K K",
-          subtitle: "Fantini Method 6.1 · Continuous pedal contact",
+          subtitle: "Lesson 6.1 · Continuous pedal contact",
           mode: "kit",
           bars: 2,
           bpm: 80,
@@ -1421,7 +1422,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u6-l2",
           title: "In-Groove Slide Kick Doubles",
-          subtitle: "Fantini Method 6.2 · 16th & 32nd slide pickups",
+          subtitle: "Lesson 6.2 · 16th & 32nd slide pickups",
           mode: "kit",
           bars: 2,
           bpm: 82,
@@ -1484,7 +1485,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u6-l3",
           title: "Sextuplet Hi-Hat Chick Loop",
-          subtitle: "Fantini Method 6.3 · H R R L L K + L> H R R L L",
+          subtitle: "Lesson 6.3 · H R R L L K + L> H R R L L",
           mode: "kit",
           bars: 2,
           bpm: 65,
@@ -1546,7 +1547,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u6-l4",
           title: "5-Note Accents Over Samba Feet (5/4)",
-          subtitle: "Fantini Method 6.4 · Resolves every 5/4 bar",
+          subtitle: "Lesson 6.4 · Resolves every 5/4 bar",
           mode: "kit",
           timeSignature: { beats: 5, beatValue: 4 },
           bars: 2,
@@ -1621,7 +1622,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u7-l1",
           title: "Alternating-Lead Single Switch",
-          subtitle: "Fantini Method 7.1 · Two-beat fill launchers",
+          subtitle: "Lesson 7.1 · Two-beat fill launchers",
           mode: "snare",
           bars: 2,
           bpm: 75,
@@ -1657,7 +1658,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u7-l2",
           title: "6+6+4 Paradiddle-Diddle Turnaround",
-          subtitle: "Fantini Method 7.2 · Side-mapped accents",
+          subtitle: "Lesson 7.2 · Side-mapped accents",
           mode: "kit",
           bars: 2,
           bpm: 85,
@@ -1714,7 +1715,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u7-l3",
           title: "Six-Stroke Roll Sextuplet Fill",
-          subtitle: "Fantini Method 7.3 · Groove into >R l l r r >L",
+          subtitle: "Lesson 7.3 · Groove into >R l l r r >L",
           mode: "kit",
           bars: 4,
           bpm: 80,
@@ -1761,7 +1762,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u7-l4",
           title: "Displaced Linear Chops",
-          subtitle: "Fantini Method 7.4 · Hand-ending downbeat reset",
+          subtitle: "Lesson 7.4 · Hand-ending downbeat reset",
           mode: "kit",
           bars: 2,
           bpm: 80,
@@ -1851,7 +1852,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u8-l1",
           title: "Ghost-Note Spice Groove",
-          subtitle: "Fantini Method 8.1 · Backbeat control + ghosts",
+          subtitle: "Lesson 8.1 · Backbeat control + ghosts",
           mode: "kit",
           bars: 2,
           bpm: 72,
@@ -1897,7 +1898,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u8-l2",
           title: "Purdie Half-Time Shuffle",
-          subtitle: "Fantini Method 8.2 · 4-bar progressive build",
+          subtitle: "Lesson 8.2 · 4-bar progressive build",
           mode: "kit",
           bars: 4,
           bpm: 65,
@@ -1960,7 +1961,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u8-l3",
           title: "Bonham & Bruford Triplet Fill",
-          subtitle: "Fantini Method 8.3 · R K K & L R K vocabulary",
+          subtitle: "Lesson 8.3 · R K K & L R K vocabulary",
           mode: "kit",
           bars: 2,
           bpm: 88,
@@ -2015,7 +2016,7 @@ export const CURRICULUM_UNITS: readonly CurriculumUnit[] = [
         score: makeScore({
           id: "df-u8-l4",
           title: "Colaiuta 7/8 Ride Study",
-          subtitle: "Fantini Method 8.4 · 3+2+2 with crossing bell pulse",
+          subtitle: "Lesson 8.4 · 3+2+2 with crossing bell pulse",
           mode: "kit",
           timeSignature: { beats: 7, beatValue: 8 },
           bars: 2,

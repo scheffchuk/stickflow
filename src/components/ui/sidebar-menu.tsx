@@ -21,7 +21,7 @@ import {
   type ButtonHTMLAttributes,
   type RefObject,
 } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/springs";
@@ -227,7 +227,7 @@ interface MenuScope {
     onClick: (e: React.MouseEvent) => void;
     onFocus: (e: React.FocusEvent) => void;
     onBlur: (e: React.FocusEvent) => void;
-    onPointerDown: () => void;
+    onPointerDown: (e: React.PointerEvent) => void;
     onKeyDown?: (e: React.KeyboardEvent) => void;
   };
   overlays: ReactNode;
@@ -386,9 +386,17 @@ function useMenuScope(
     );
   }, [containerRef]);
 
+  const lastTouchMsRef = useRef(0);
+  const reduceMotion = useReducedMotion() ?? false;
+
+  const onMouseEnter = useCallback(() => {
+    if (performance.now() - lastTouchMsRef.current < 700) return;
+    handlers.onMouseEnter();
+  }, [handlers]);
+
   const onMouseMove = useCallback(
     (e: React.MouseEvent) => {
-      if (popupOpen()) return;
+      if (performance.now() - lastTouchMsRef.current < 700 || popupOpen()) return;
       handlers.onMouseMove(e);
     },
     [popupOpen, handlers]
@@ -400,6 +408,10 @@ function useMenuScope(
       // Only the row's main button drives the traveling highlight and ring —
       // actions keep their own static focus rings.
       if (!target.closest('[data-sidebar="menu-button"],[data-sidebar="menu-sub-button"]')) return;
+      if (!target.matches(":focus-visible")) {
+        setFocusedRowEl(null);
+        return;
+      }
       const row = target.closest(
         '[data-sidebar="menu-item"],[data-sidebar="menu-sub-item"]'
       ) as HTMLElement | null;
@@ -407,14 +419,21 @@ function useMenuScope(
       const idx = orderedRowsRef.current.indexOf(row);
       if (idx === -1) return;
       setActiveIndex(idx);
-      setFocusedRowEl(target.matches(":focus-visible") ? row : null);
+      setFocusedRowEl(row);
     },
     [setActiveIndex]
   );
 
-  const onPointerDown = useCallback(() => {
-    setFocusedRowEl(null);
-  }, []);
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") {
+        lastTouchMsRef.current = performance.now();
+        setActiveIndex(null);
+      }
+      setFocusedRowEl(null);
+    },
+    [setActiveIndex]
+  );
 
   const onBlur = useCallback(
     (e: React.FocusEvent) => {
@@ -521,28 +540,34 @@ function useMenuScope(
 
   const overlays = isMeasured ? (
     <>
-      {/* Active row backgrounds — one per active row (see activeRects above) */}
+      {/* Active row backgrounds — CSS transform transition runs off the main
+          thread on the GPU compositor so route-change work behind the sidebar
+          cannot starve the slide. */}
       <AnimatePresence>
-        {activeRects.map(({ key, rect }) => (
-          <motion.div
-            key={key}
-            className={`absolute ${shape.bg} bg-active pointer-events-none`}
-            initial={false}
-            animate={{
-              top: rect.top,
-              left: rect.left,
-              width: rect.width,
-              height: rect.height,
-              opacity: 1,
-            }}
-            exit={{ opacity: 0, transition: spring.moderate.exit }}
-            transition={
-              activeTargets.get(key)?.rowChanged
-                ? { ...spring.moderate, opacity: { duration: 0.08 } }
-                : { duration: 0 }
-            }
-          />
-        ))}
+        {activeRects.map(({ key, rect }) => {
+          const animateSlide = Boolean(activeTargets.get(key)?.rowChanged) && !reduceMotion;
+          return (
+            <motion.div
+              key={key}
+              className="pointer-events-none absolute inset-0"
+              initial={false}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: spring.moderate.exit }}
+              transition={{ duration: 0.08 }}
+            >
+              <div
+                className={`absolute left-0 top-0 ${shape.bg} bg-active pointer-events-none`}
+                style={{
+                  width: rect.width,
+                  height: rect.height,
+                  transform: `translate3d(${rect.left}px, ${rect.top}px, 0)`,
+                  transition: animateSlide ? "transform 160ms var(--ease-out)" : "none",
+                  willChange: "transform",
+                }}
+              />
+            </motion.div>
+          );
+        })}
       </AnimatePresence>
 
       {/* Hover background. Fades in at the first hovered row; snaps (no
@@ -558,21 +583,24 @@ function useMenuScope(
       <AnimatePresence>
         {focusRect && (
           <motion.div
-            className={`absolute ${shape.focusRing} pointer-events-none z-20 border border-[color:var(--focus-ring,#6B97FF)]`}
+            className="pointer-events-none absolute inset-0 z-20"
             initial={false}
-            animate={{
-              left: focusRect.left - 2,
-              top: focusRect.top - 2,
-              width: focusRect.width + 4,
-              height: focusRect.height + 4,
-            }}
+            animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: spring.fast.exit }}
-            transition={
-              focusRowChanged
-                ? { ...spring.fast, opacity: { duration: 0.08 } }
-                : { duration: 0 }
-            }
-          />
+            transition={{ duration: 0.08 }}
+          >
+            <div
+              className={`absolute left-0 top-0 ${shape.focusRing} pointer-events-none border border-[color:var(--focus-ring,#6B97FF)]`}
+              style={{
+                width: focusRect.width + 4,
+                height: focusRect.height + 4,
+                transform: `translate3d(${focusRect.left - 2}px, ${focusRect.top - 2}px, 0)`,
+                transition:
+                  focusRowChanged && !reduceMotion ? "transform 80ms var(--ease-out)" : "none",
+                willChange: "transform",
+              }}
+            />
+          </motion.div>
         )}
       </AnimatePresence>
     </>
@@ -581,7 +609,7 @@ function useMenuScope(
   return {
     value,
     containerProps: {
-      onMouseEnter: handlers.onMouseEnter,
+      onMouseEnter,
       onMouseMove,
       onMouseLeave: handlers.onMouseLeave,
       onClick: handlers.onClick,
@@ -958,7 +986,7 @@ export const sidebarMenuButtonVariants = cva(
   // Disabled stays in the layout, and pointer events pass through it to the
   // row, since a browser sends no mouse events to a disabled button: the
   // container keeps seeing the moves, and fluid hover simply never lights it.
-  "peer/menu-button relative z-10 flex w-full cursor-pointer select-none items-center gap-2 pl-2 text-left outline-none disabled:opacity-50 disabled:pointer-events-none transition-[padding] duration-80 pr-[var(--row-gutter)] group-hover/menu-item:pr-[var(--row-gutter-hover)] group-focus-within/menu-item:pr-[var(--row-gutter-hover)] group-hover/menu-sub-item:pr-[var(--row-gutter-hover)] group-focus-within/menu-sub-item:pr-[var(--row-gutter-hover)] data-[action-open]:pr-[var(--row-gutter-hover)]",
+  "peer/menu-button relative z-10 flex w-full cursor-pointer select-none items-center gap-2 pl-2 text-left outline-none disabled:opacity-50 disabled:pointer-events-none pr-[var(--row-gutter)] group-hover/menu-item:pr-[var(--row-gutter-hover)] group-focus-within/menu-item:pr-[var(--row-gutter-hover)] group-hover/menu-sub-item:pr-[var(--row-gutter-hover)] group-focus-within/menu-sub-item:pr-[var(--row-gutter-hover)] data-[action-open]:pr-[var(--row-gutter-hover)]",
   {
     variants: {
       variant: {

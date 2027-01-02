@@ -214,7 +214,7 @@ export function evaluateBadges(
     { id: "unit-5", title: "Checklist Clock", description: "Master Unit 5 (The Rhythmic Checklist & Internal Time).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(5) },
     { id: "unit-6", title: "Four-Limb Pocket", description: "Master Unit 6 (Kick Technique, Foot Speed & Independence).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(6) },
     { id: "unit-7", title: "Linear Vocabulary", description: "Master Unit 7 (Rudiments on the Kit & Linear Fill Vocabulary).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(7) },
-    { id: "unit-8", title: "Complete Drummer", description: "Master all 8 units of the Dimitri Fantini Method curriculum.", category: "curriculum", earned: unlocks.completedUnitNumbers.has(8) },
+    { id: "unit-8", title: "Complete Drummer", description: "Master all 8 units of the curriculum.", category: "curriculum", earned: unlocks.completedUnitNumbers.has(8) },
     { id: "rudiment-5", title: "Pad Apprentice", description: "Earn Bronze+ on 5 PAS rudiments.", category: "rudiments", earned: bronzePlus >= 5 },
     { id: "rudiment-20", title: "Half the 40", description: "Earn Bronze+ on 20 PAS rudiments.", category: "rudiments", earned: bronzePlus >= 20 },
     { id: "rudiment-gold-10", title: "Gold Hands", description: "Earn Gold+ on 10 PAS rudiments.", category: "rudiments", earned: goldPlus >= 10 },

@@ -24,21 +24,34 @@ export function PageContainer({
 
 export function PageHeader({
   title,
+  titleExtra,
   actions,
   className,
 }: {
   title: string;
+  titleExtra?: React.ReactNode;
   actions?: React.ReactNode;
   className?: string;
 }) {
+  const heading = (
+    <h1
+      className={cn(typeClass("display"), "text-balance text-foreground")}
+      style={{ fontVariationSettings: fontWeights.bold }}
+    >
+      {title}
+    </h1>
+  );
+
   return (
     <header className={cn("flex flex-wrap items-center justify-between gap-4", className)}>
-      <h1
-        className={cn(typeClass("display"), "text-balance text-foreground")}
-        style={{ fontVariationSettings: fontWeights.bold }}
-      >
-        {title}
-      </h1>
+      {titleExtra ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 max-sm:w-full">
+          {heading}
+          {titleExtra}
+        </div>
+      ) : (
+        heading
+      )}
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );

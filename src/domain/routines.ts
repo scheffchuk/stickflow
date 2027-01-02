@@ -467,7 +467,7 @@ export const PRACTICE_ROUTINES: readonly PracticeRoutine[] = [
       "The 5-exercise sequence covering rebound strokes, opposite-lead singles, the 16th-note grid, continuous 5-stroke doubles, and Moeller triplet accents.",
     level: "Beginner",
     focusArea: "Rebound · Singles · 16th Grid · Doubles · Moeller",
-    sourceNote: "Inspired by Dimitri Fantini's Top 5 Beginner Drum Exercises",
+    sourceNote: "5 foundational beginner exercises (Exercises 1–5)",
     steps: [
       {
         id: "bf-1-eights",

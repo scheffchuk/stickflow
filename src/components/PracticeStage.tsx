@@ -1439,7 +1439,7 @@ function StageCustomizeInputSection({
           </p>
 
           {micActive ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <Slider
                 label="Mic sensitivity"
                 value={thresholdToMicSensitivity(prefs.micThreshold)}
@@ -1452,9 +1452,11 @@ function StageCustomizeInputSection({
                   }
                 }}
               />
-              <Slider
-                label="Double-hit filter"
-                labelExtra={
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1">
+                  <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                    Double-hit filter
+                  </span>
                   <Tooltip content="Ignores stick bounce within this window." side="top">
                     <Button
                       variant="ghost"
@@ -1464,16 +1466,19 @@ function StageCustomizeInputSection({
                       <Info />
                     </Button>
                   </Tooltip>
-                }
-                value={prefs.micRefractoryMs}
-                min={25}
-                max={120}
-                step={5}
-                formatValue={(v) => `${v} ms`}
-                onChange={(next) => {
-                  if (typeof next === "number") onChangeMicRefractory(next);
-                }}
-              />
+                </div>
+                <Slider
+                  aria-label="Double-hit filter"
+                  value={prefs.micRefractoryMs}
+                  min={25}
+                  max={120}
+                  step={5}
+                  formatValue={(v) => `${v} ms`}
+                  onChange={(next) => {
+                    if (typeof next === "number") onChangeMicRefractory(next);
+                  }}
+                />
+              </div>
             </div>
           ) : null}
           {micError ? (

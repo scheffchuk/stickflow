@@ -1,3 +1,4 @@
+import { SnareDrum3D } from "@/components/SnareDrum3D";
 import { InstrumentPad } from "@/components/ui/instrument-pad";
 import { DRUM_PIECES, type DrumPiece, type Hand, type ScoreMode } from "@/domain/score";
 import { fontWeights } from "@/lib/font-weight";
@@ -74,152 +75,10 @@ function SnareDrumMonitor({
   const shape = useShape();
   const leftActive = hasFlash(activeFlashes, "snare", "L");
   const rightActive = hasFlash(activeFlashes, "snare", "R");
-  const anyActive = leftActive || rightActive;
 
   return (
     <div className="w-full max-w-xl mx-auto flex flex-col items-center gap-2.5 select-none">
-      <div className="relative w-full max-w-[440px]">
-        <svg
-          viewBox="0 0 440 210"
-          aria-hidden="true"
-          className="w-full h-auto overflow-visible pointer-events-none"
-        >
-          <g
-            style={{
-              transformOrigin: "82px 58px",
-              transform: leftActive ? "rotate(12deg) translateY(8px)" : "rotate(0deg)",
-              transition: "transform 75ms cubic-bezier(0.22, 1, 0.36, 1)",
-            }}
-          >
-            <line x1="46" y1="44" x2="184" y2="94" stroke="#d6a05a" strokeWidth="10" strokeLinecap="round" />
-            <line x1="50" y1="43" x2="180" y2="91" stroke="#e8bc7d" strokeWidth="3.5" strokeLinecap="round" />
-            <circle cx="187" cy="95" r="6.5" fill="#f3d4a3" stroke="#b57c3a" strokeWidth="1.5" />
-          </g>
-
-          <g
-            style={{
-              transformOrigin: "358px 58px",
-              transform: rightActive ? "rotate(-12deg) translateY(8px)" : "rotate(0deg)",
-              transition: "transform 75ms cubic-bezier(0.22, 1, 0.36, 1)",
-            }}
-          >
-            <line x1="394" y1="44" x2="256" y2="94" stroke="#d6a05a" strokeWidth="10" strokeLinecap="round" />
-            <line x1="390" y1="43" x2="260" y2="91" stroke="#e8bc7d" strokeWidth="3.5" strokeLinecap="round" />
-            <circle cx="253" cy="95" r="6.5" fill="#f3d4a3" stroke="#b57c3a" strokeWidth="1.5" />
-          </g>
-
-          <g
-            style={{
-              transformOrigin: "220px 140px",
-              transform: anyActive ? "scale(0.985)" : "scale(1)",
-              transition: "transform 75ms ease-out",
-            }}
-          >
-            <ellipse cx="220" cy="194" rx="136" ry="14" fill="rgba(15, 23, 42, 0.16)" />
-            <path
-              d="M90 108 L90 176 C90 192 148 202 220 202 C292 202 350 192 350 176 L350 108 Z"
-              fill="#2b3448"
-              stroke="#1e2536"
-              strokeWidth="2"
-            />
-            {[118, 166, 220, 274, 322].map((lx) => (
-              <g key={lx}>
-                <rect x={lx - 4} y="122" width="8" height="62" rx="3" fill="#475569" opacity="0.55" />
-                <rect x={lx - 5} y="136" width="10" height="22" rx="3" fill="#94a3b8" />
-              </g>
-            ))}
-
-            <path
-              d="M86 172 C86 190 146 202 220 202 C294 202 354 190 354 172"
-              fill="none"
-              stroke="#94a3b8"
-              strokeWidth="8"
-              strokeLinecap="round"
-            />
-
-            <ellipse cx="220" cy="108" rx="134" ry="26" fill="#94a3b8" stroke="#64748b" strokeWidth="2.5" />
-            <ellipse cx="220" cy="108" rx="124" ry="21" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
-            <line x1="220" y1="88" x2="220" y2="128" stroke="#cbd5e1" strokeWidth="1.5" strokeDasharray="3 3" />
-
-            {leftActive ? (
-              <g>
-                <ellipse cx="164" cy="108" rx="48" ry="15" fill="#38bdf8" opacity="0.32" />
-                <circle
-                  cx="168"
-                  cy="106"
-                  r="18"
-                  fill="none"
-                  stroke="#0284c7"
-                  strokeWidth="3"
-                  className="sf-hit-ripple"
-                  style={{ transformOrigin: "168px 106px" }}
-                />
-              </g>
-            ) : null}
-            {rightActive ? (
-              <g>
-                <ellipse cx="276" cy="108" rx="48" ry="15" fill="var(--fluid-accent)" opacity="0.3" />
-                <circle
-                  cx="272"
-                  cy="106"
-                  r="18"
-                  fill="none"
-                  stroke="var(--fluid-accent)"
-                  strokeWidth="3"
-                  className="sf-hit-ripple"
-                  style={{ transformOrigin: "272px 106px" }}
-                />
-              </g>
-            ) : null}
-
-            <text
-              x="164"
-              y="113"
-              textAnchor="middle"
-              fontFamily="Allo, sans-serif"
-              fontWeight="700"
-              fontSize="16"
-              fill={leftActive ? "#0284c7" : "#475569"}
-            >
-              L
-            </text>
-            <text
-              x="276"
-              y="113"
-              textAnchor="middle"
-              fontFamily="Allo, sans-serif"
-              fontWeight="700"
-              fontSize="16"
-              fill={rightActive ? "var(--fluid-accent)" : "#475569"}
-            >
-              R
-            </text>
-          </g>
-        </svg>
-
-        <InstrumentPad
-          aria-label="Hit snare left hand"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onTriggerPad("snare", "L");
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onTriggerPad("snare", "L");
-          }}
-          className={cn("absolute left-[18%] top-[34%] h-[58%] w-[32%] cursor-pointer bg-transparent", shape.container)}
-        />
-        <InstrumentPad
-          aria-label="Hit snare right hand"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onTriggerPad("snare", "R");
-          }}
-          onClick={(e) => {
-            if (e.detail === 0) onTriggerPad("snare", "R");
-          }}
-          className={cn("absolute right-[18%] top-[34%] h-[58%] w-[32%] cursor-pointer bg-transparent", shape.container)}
-        />
-      </div>
+      <SnareDrum3D activeFlashes={activeFlashes} onTriggerPad={onTriggerPad} />
 
       <div className="grid w-full max-w-md grid-cols-2 gap-3 sm:hidden">
         <InstrumentPad

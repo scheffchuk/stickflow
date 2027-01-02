@@ -427,6 +427,7 @@ export function SessionTransitionCard({
   lessonMeta,
   sessionBonusXp,
   sessionCompleted,
+  hidePads = false,
   calibrationBanner,
   onPracticeMissedBars,
   onTryAgain,
@@ -438,6 +439,7 @@ export function SessionTransitionCard({
   lessonMeta?: LessonMetaSummary;
   sessionBonusXp: number;
   sessionCompleted: boolean;
+  hidePads?: boolean;
   calibrationBanner?: React.ReactNode;
   onPracticeMissedBars: (bars: number[]) => void;
   onTryAgain: () => void;
@@ -557,7 +559,7 @@ export function SessionTransitionCard({
 
       <div className="flex flex-wrap items-center justify-center gap-3">
         <Button variant="ghost" size="compact" onClick={onDismiss}>
-          Show pads
+          {hidePads ? "Back to stage" : "Show pads"}
         </Button>
         {vm.showEndSession ? (
           <Button variant="ghost" size="compact" onClick={session.onFinishSession}>

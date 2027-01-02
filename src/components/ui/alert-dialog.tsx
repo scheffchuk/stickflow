@@ -34,7 +34,7 @@ export function ConfirmAlertDialog({
         <AlertDialogPrimitive.Backdrop className="fixed inset-0 z-[var(--z-overlay,40)] bg-black/40 dark:bg-black/80" />
         <AlertDialogPrimitive.Popup
           className={cn(
-            "fixed left-1/2 top-1/2 z-[var(--z-overlay,40)] flex w-[min(400px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 border border-border p-5 outline-none",
+            "fixed left-1/2 top-1/2 z-[var(--z-modal,50)] flex w-[min(400px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 border border-border p-5 outline-none",
             surfaceClasses(dialogLevel),
             shape.container,
           )}

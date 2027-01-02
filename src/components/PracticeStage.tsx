@@ -564,7 +564,7 @@ function SnareIdlePrompt({
   if (micError) {
     return (
       <span>
-        Mic unavailable — using {isTouchPrimary ? "touch pads" : "keyboard / pads"}
+        Mic unavailable — using {isTouchPrimary ? "snare pad" : "keyboard / snare"}
       </span>
     );
   }
@@ -2452,7 +2452,9 @@ function StageBodyContent({
   );
   const canPreview =
     !disablePreview && !primaryActionOverride && effectiveScore.notes.length > 0;
-  const previewBars = Math.min(PREVIEW_SAMPLE_BARS, effectiveScore.bars);
+  const previewBars = canPreview
+    ? buildPreviewSampleScore(effectiveScore, PREVIEW_SAMPLE_BARS).bars
+    : 0;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-start gap-2.5 px-3 py-2.5 sm:justify-center sm:gap-4 sm:px-6 sm:py-4 md:gap-6 md:px-10 md:py-6">
@@ -2491,6 +2493,7 @@ function StageBodyContent({
           lessonMeta={lessonMeta}
           sessionBonusXp={sessionBonusXp}
           sessionCompleted={sessionCompleted}
+          hidePads={effectiveScore.mode === "snare" && mic.micActive}
           calibrationBanner={
             session.lastResult ? (
               <ResultsCalibrationBanner

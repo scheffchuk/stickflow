@@ -407,7 +407,9 @@ describe("Hard-Locked Curriculum & Gamification", () => {
       }
     }
   });
+});
 
+describe("Score Preview Helpers", () => {
   it("slices a short opening preview sample up to the requested bar cap", () => {
     const eightBar = generateSightReadingScore({
       seed: 101,

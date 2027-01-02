@@ -133,6 +133,7 @@ export function SessionCueStrip({
   session,
   remainingSec,
   blockFinished,
+  finishingPhrase = false,
   canAdvanceWarmUpEarly,
   onAdvanceWarmUpEarly,
   onOpenGuide,
@@ -140,6 +141,7 @@ export function SessionCueStrip({
   session: DailySessionStageConfig;
   remainingSec: number;
   blockFinished: boolean;
+  finishingPhrase?: boolean;
   canAdvanceWarmUpEarly: boolean;
   onAdvanceWarmUpEarly: () => void;
   onOpenGuide: () => void;
@@ -186,7 +188,7 @@ export function SessionCueStrip({
               style={{ fontVariationSettings: fontWeights.semibold }}
             >
               <Clock size={14} strokeWidth={1.5} className="shrink-0" />
-              {blockFinished ? "Done" : formatTimerClock(remainingSec)}
+              {finishingPhrase ? "Final pass" : blockFinished ? "Done" : formatTimerClock(remainingSec)}
             </span>
           ) : null}
 

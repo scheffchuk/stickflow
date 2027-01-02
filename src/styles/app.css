@@ -81,6 +81,9 @@
     box-sizing: border-box;
     border-color: var(--border);
   }
+  html {
+    scrollbar-gutter: stable;
+  }
   html,
   body {
     margin: 0;

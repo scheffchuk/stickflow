@@ -9,6 +9,7 @@ import {
   micSensitivityToThreshold,
   MIN_MIC_THRESHOLD,
   peakToMeterLevel,
+  resolveOnsetAudioTime,
   thresholdToMicSensitivity,
 } from "@/domain/onsetDetection";
 
@@ -68,7 +69,6 @@ describe("onsetDetection", () => {
 
     // Realistic rubber practice pad stroke on raw phone mic (rises across 3 worklet quanta: 2.67ms each)
     const ramp1 = analyzePeakForOnset(0.014, 50, state, config);
-    expect(ramp1.triggered).toBe(false);
     state = ramp1.nextState;
 
     const ramp2 = analyzePeakForOnset(0.021, 52.7, state, config);
@@ -77,7 +77,8 @@ describe("onsetDetection", () => {
     const peakFrame = analyzePeakForOnset(0.032, 55.3, state, config);
     state = peakFrame.nextState;
 
-    expect(ramp2.triggered || peakFrame.triggered).toBe(true);
+    const attackTriggers = [ramp1, ramp2, peakFrame].filter((r) => r.triggered).length;
+    expect(attackTriggers).toBe(1);
 
     // Tail decays over 30ms without double-triggering
     for (const [t, p] of [
@@ -179,5 +180,44 @@ describe("onsetDetection", () => {
 
     const stickHit = analyzePeakForOnset(0.14, t + 80, state, config);
     expect(stickHit.triggered).toBe(true);
+  });
+
+  it("detects soft raw-mic practice-pad strokes (0.012–0.018 peak over 0.0007 room floor) on Lesson 1.1", () => {
+    const config = {
+      threshold: DEFAULT_MIC_THRESHOLD,
+      refractoryMs: DEFAULT_MIC_REFRACTORY_MS,
+    };
+    let state = createOnsetDetectorState();
+
+    // Quiet room baseline (~0.0007 peak, matching ~5% meter sliver on raw iOS mic without AGC)
+    for (let i = 0; i < 20; i++) {
+      const idle = analyzePeakForOnset(0.0007, i * 10, state, config);
+      expect(idle.triggered).toBe(false);
+      state = idle.nextState;
+    }
+
+    // 4 relaxed whole-note pad strokes spaced 4000ms apart (60 BPM)
+    let hitsDetected = 0;
+    for (const [beatMs, peak] of [
+      [1000, 0.012],
+      [5000, 0.015],
+      [9000, 0.013],
+      [13000, 0.016],
+    ] as const) {
+      const hit = analyzePeakForOnset(peak, beatMs, state, config);
+      if (hit.triggered) hitsDetected++;
+      state = hit.nextState;
+      // Settle back to quiet room floor between bars
+      state = analyzePeakForOnset(0.0008, beatMs + 80, state, config).nextState;
+    }
+
+    expect(hitsDetected).toBe(4);
+  });
+
+  it("falls back to AudioContext currentTime when worklet currentTime is zero, NaN, or skewed", () => {
+    expect(resolveOnsetAudioTime(12.34, 12.35)).toBe(12.34);
+    expect(resolveOnsetAudioTime(0, 8.2)).toBe(8.2);
+    expect(resolveOnsetAudioTime(Number.NaN, 8.2)).toBe(8.2);
+    expect(resolveOnsetAudioTime(2.0, 8.2)).toBe(8.2);
   });
 });

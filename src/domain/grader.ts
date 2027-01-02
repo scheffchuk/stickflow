@@ -16,6 +16,39 @@ export const TIMING_WINDOWS_MS: Record<TimingPreset, { perfect: number; window: 
   lenient: { perfect: 65, window: 120 },
 };
 
+const MIC_OUTER_WINDOW_GRACE_MS = 25;
+const DIAGNOSTIC_HINT_MAX_WINDOW_MS = 350;
+
+function resolveTimingWindows(
+  preset: TimingPreset,
+  inputLane: InputLane,
+): { perfect: number; window: number } {
+  const base = TIMING_WINDOWS_MS[preset];
+  if (inputLane === "mic") {
+    return {
+      perfect: base.perfect,
+      window: base.window + MIC_OUTER_WINDOW_GRACE_MS,
+    };
+  }
+  return base;
+}
+
+export function resolveEffectiveLatencyOffsetMs(
+  userLatencyOffsetMs: number,
+  inputLane: InputLane,
+  estimatedOutputLatencyMs = 0,
+): number {
+  if (userLatencyOffsetMs !== 0) return userLatencyOffsetMs;
+  if (
+    inputLane === "mic" &&
+    Number.isFinite(estimatedOutputLatencyMs) &&
+    estimatedOutputLatencyMs > 0
+  ) {
+    return Math.min(300, Math.round(estimatedOutputLatencyMs));
+  }
+  return 0;
+}
+
 export type NoteVerdictKind =
   | "perfect"
   | "early"
@@ -94,7 +127,7 @@ export function classifySingleHit(
     enforceSticking?: boolean;
   },
 ): { noteId: string; verdict: NoteVerdictKind; offsetMs: number } | null {
-  const windows = TIMING_WINDOWS_MS[options.preset];
+  const windows = resolveTimingWindows(options.preset, hit.inputLane);
   const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
   const enforceSticking =
     hit.inputLane !== "mic" && (options.enforceSticking ?? score.enforceSticking ?? false);
@@ -134,6 +167,29 @@ export function classifySingleHit(
   return { noteId: closestNote.id, verdict, offsetMs: Math.round(closestDelta) };
 }
 
+export function describeUnmatchedHitOffset(
+  score: DrumScore,
+  hit: HitEvent,
+  options: {
+    bpm: number;
+    latencyOffsetMs?: number;
+    maxWindowMs?: number;
+  },
+): { offsetMs: number } | null {
+  const maxWindowMs = options.maxWindowMs ?? DIAGNOSTIC_HINT_MAX_WINDOW_MS;
+  const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
+  let closestDelta = Number.POSITIVE_INFINITY;
+  for (const note of score.notes) {
+    const expSec = beatToSeconds(note.beat, options.bpm, score.swing ?? 0);
+    const deltaMs = (hit.timeSec - latencySec - expSec) * 1000;
+    if (Math.abs(deltaMs) < Math.abs(closestDelta)) {
+      closestDelta = deltaMs;
+    }
+  }
+  if (!Number.isFinite(closestDelta) || Math.abs(closestDelta) > maxWindowMs) return null;
+  return { offsetMs: Math.round(closestDelta) };
+}
+
 export function gradePerformance(
   score: DrumScore,
   hits: readonly HitEvent[],
@@ -147,7 +203,7 @@ export function gradePerformance(
   },
 ): PerformanceResult {
   const bpm = options.bpm ?? score.bpm;
-  const windows = TIMING_WINDOWS_MS[options.preset];
+  const windows = resolveTimingWindows(options.preset, options.inputLane);
   const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
   const enforceSticking =
     options.inputLane !== "mic" && (options.enforceSticking ?? score.enforceSticking ?? false);
@@ -312,13 +368,53 @@ export function gradePerformance(
       ? Math.round(timedOffsets.reduce((acc, v) => acc + v, 0) / timedOffsets.length)
       : 0;
 
+  const minHintSamples = Math.min(6, Math.max(3, Math.ceil(score.notes.length * 0.75)));
   let calibrationHintMs: number | null = null;
-  if (timedOffsets.length >= 6 && Math.abs(averageOffsetMs) >= 25) {
+  if (timedOffsets.length >= minHintSamples && Math.abs(averageOffsetMs) >= 25) {
     const variance =
       timedOffsets.reduce((acc, v) => acc + (v - averageOffsetMs) ** 2, 0) / timedOffsets.length;
     const stdDev = Math.sqrt(variance);
     if (stdDev <= 32) {
       calibrationHintMs = averageOffsetMs;
+    }
+  }
+
+  if (calibrationHintMs === null && missCount >= minHintSamples && extraHitCount >= minHintSamples) {
+    const unusedHitIndices = new Set<number>();
+    for (let i = 0; i < normalizedHits.length; i++) {
+      if (!usedHitIndices.has(i)) unusedHitIndices.add(i);
+    }
+    const wideOffsets: number[] = [];
+    for (let idx = 0; idx < expected.length; idx++) {
+      if (evaluations[idx]?.verdict !== "miss") continue;
+      const exp = expected[idx]!;
+      let bestIdx = -1;
+      let bestAbs = Number.POSITIVE_INFINITY;
+      let bestOffset = 0;
+      for (const hitIdx of unusedHitIndices) {
+        const hit = normalizedHits[hitIdx];
+        if (!hit) continue;
+        const offsetMs = (hit.timeSec - latencySec - exp.expectedSec) * 1000;
+        const absMs = Math.abs(offsetMs);
+        if (absMs <= DIAGNOSTIC_HINT_MAX_WINDOW_MS && absMs < bestAbs) {
+          bestAbs = absMs;
+          bestIdx = hitIdx;
+          bestOffset = offsetMs;
+        }
+      }
+      if (bestIdx !== -1) {
+        unusedHitIndices.delete(bestIdx);
+        wideOffsets.push(bestOffset);
+      }
+    }
+    if (wideOffsets.length >= minHintSamples) {
+      const wideMean = wideOffsets.reduce((acc, v) => acc + v, 0) / wideOffsets.length;
+      const wideVar =
+        wideOffsets.reduce((acc, v) => acc + (v - wideMean) ** 2, 0) / wideOffsets.length;
+      const wideStd = Math.sqrt(wideVar);
+      if (Math.abs(wideMean) >= 55 && wideStd <= 45) {
+        calibrationHintMs = Math.round(wideMean);
+      }
     }
   }
 

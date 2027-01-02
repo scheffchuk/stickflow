@@ -42,6 +42,7 @@ import {
 } from "@/domain/generators";
 import { gradeDropoutRun, type DropoutResult } from "@/domain/grader";
 import type { Hand, ScoreMode, TimeSignature } from "@/domain/score";
+import { useWakeLock } from "@/hooks/useWakeLock";
 import { fontWeights } from "@/lib/font-weight";
 import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
@@ -236,6 +237,7 @@ function DropoutDrillView({
   const shape = useShape();
   const [bpm, setBpm] = useState(96);
   const [running, setRunning] = useState(false);
+  useWakeLock(running);
   const [phaseLabel, setPhaseLabel] = useState("Hear 2 bars of click, then tap in silence.");
   const [result, setResult] = useState<DropoutResult | null>(null);
   const [tapPulse, setTapPulse] = useState(false);

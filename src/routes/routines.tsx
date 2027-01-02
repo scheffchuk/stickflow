@@ -225,7 +225,7 @@ function RoutinesPage() {
           <>
             <Button
               variant="secondary"
-              render={<Link to="/curriculum" search={{ track: "dimitri" }} />}
+              render={<Link to="/curriculum" />}
               nativeButton={false}
             >
               Full curriculum (32)

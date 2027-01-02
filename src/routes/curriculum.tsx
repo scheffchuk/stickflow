@@ -27,27 +27,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ProgressBar } from "@/components/ui/progress";
-import { Tabs, TabsItem } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   ALL_CURRICULUM_LESSONS,
+  CURRICULUM_PRACTICE_SYSTEM,
   CURRICULUM_UNITS,
   evaluateUnlocks,
+  getYouTubeUrl,
   PLACEMENT_TEST_STAGES,
-  type CurriculumLesson,
   type CurriculumUnit,
   type LessonProgressRecord,
   type UnlockState,
 } from "@/domain/curriculum";
-import {
-  ALL_DIMITRI_LESSONS,
-  DIMITRI_CHANNEL_PRINCIPLES,
-  DIMITRI_CURRICULUM_UNITS,
-  evaluateDimitriUnlocks,
-  getYouTubeUrl,
-  type CurriculumTrackId,
-  type DimitriUnit,
-} from "@/domain/dimitriCurriculum";
 import { fontWeights } from "@/lib/font-weight";
 import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
@@ -55,13 +46,11 @@ import { cn } from "@/lib/utils";
 import { useStickFlowStore } from "@/storage/progressStore";
 
 interface CurriculumSearchParams {
-  track?: CurriculumTrackId;
   all?: boolean;
 }
 
 export const Route = createFileRoute("/curriculum")({
   validateSearch: (search: Record<string, unknown>): CurriculumSearchParams => ({
-    track: search.track === "dimitri" ? "dimitri" : undefined,
     all: search.all === true || search.all === "true" || search.all === "1" ? true : undefined,
   }),
   component: CurriculumPage,
@@ -71,7 +60,7 @@ function UnitGuideDialog({
   unit,
   onClose,
 }: {
-  unit: DimitriUnit | null;
+  unit: CurriculumUnit | null;
   onClose: () => void;
 }) {
   const shape = useShape();
@@ -172,11 +161,11 @@ function ChannelPrinciplesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="lg" className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{DIMITRI_CHANNEL_PRINCIPLES.title}</DialogTitle>
+          <DialogTitle>{CURRICULUM_PRACTICE_SYSTEM.title}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-5">
           <p className={cn(typeClass("body"), "text-muted-foreground")}>
-            {DIMITRI_CHANNEL_PRINCIPLES.subtitle}
+            {CURRICULUM_PRACTICE_SYSTEM.subtitle}
           </p>
           <div className="flex flex-col gap-2">
             <span
@@ -186,7 +175,7 @@ function ChannelPrinciplesDialog({
               Core practice principles
             </span>
             <ul className="flex flex-col gap-2 pl-4 list-disc">
-              {DIMITRI_CHANNEL_PRINCIPLES.principles.map((p) => (
+              {CURRICULUM_PRACTICE_SYSTEM.principles.map((p) => (
                 <li key={p} className={cn(typeClass("body"), "text-foreground")}>
                   {p}
                 </li>
@@ -201,7 +190,7 @@ function ChannelPrinciplesDialog({
               Self-taught mistake diagnostics
             </span>
             <div className="flex flex-col gap-2">
-              {DIMITRI_CHANNEL_PRINCIPLES.diagnostics.map((d) => (
+              {CURRICULUM_PRACTICE_SYSTEM.diagnostics.map((d) => (
                 <div key={d.mistake} className={cn("bg-hover p-3", shape.bg)}>
                   <p
                     className={cn(typeClass("caption"), "text-foreground")}
@@ -234,18 +223,14 @@ function ChannelPrinciplesDialog({
 
 function UnitSection({
   unit,
-  track,
-  allLessons,
   unlocks,
   lessonProgress,
   onOpenUnitGuide,
 }: {
   unit: CurriculumUnit;
-  track: CurriculumTrackId;
-  allLessons: readonly CurriculumLesson[];
   unlocks: UnlockState;
   lessonProgress: Record<string, LessonProgressRecord>;
-  onOpenUnitGuide?: () => void;
+  onOpenUnitGuide: () => void;
 }) {
   const navigate = useNavigate();
   const unitComplete = unlocks.completedUnitNumbers.has(unit.unitNumber);
@@ -267,11 +252,9 @@ function UnitSection({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          {onOpenUnitGuide ? (
-            <Button variant="ghost" size="compact" leadingIcon={BookOpen} onClick={onOpenUnitGuide}>
-              Unit guide
-            </Button>
-          ) : null}
+          <Button variant="ghost" size="compact" leadingIcon={BookOpen} onClick={onOpenUnitGuide}>
+            Unit guide
+          </Button>
           <Tooltip content={unit.unlocksSummary} side="top">
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>
               {unit.lessons.filter((l) => unlocks.masteredLessonIds.has(l.id)).length} of{" "}
@@ -282,14 +265,10 @@ function UnitSection({
       </div>
 
       <CardGroup
-        columns={track === "dimitri" ? 2 : 3}
+        columns={2}
         separated
         border="outlined"
-        className={
-          track === "dimitri"
-            ? "!grid-cols-1 md:!grid-cols-2"
-            : "!grid-cols-1 md:!grid-cols-3"
-        }
+        className="!grid-cols-1 md:!grid-cols-2"
       >
         {unit.lessons.map((lesson) => {
           const unlocked = unlocks.unlockedLessonIds.has(lesson.id);
@@ -303,7 +282,6 @@ function UnitSection({
               search: {
                 kind: "lesson",
                 id: lesson.id,
-                track: track === "dimitri" ? "dimitri" : undefined,
                 returnTo: "/curriculum",
               },
             });
@@ -335,9 +313,7 @@ function UnitSection({
                     ) : null}
                   </div>
                   <CardTitle>{lesson.title}</CardTitle>
-                  {track === "dimitri" ? (
-                    <CardDescription>{lesson.summary}</CardDescription>
-                  ) : null}
+                  <CardDescription>{lesson.summary}</CardDescription>
                 </CardHeader>
 
                 <CardFooter className="justify-between">
@@ -357,8 +333,8 @@ function UnitSection({
             );
           }
 
-          const lessonIndex = allLessons.findIndex((l) => l.id === lesson.id);
-          const prevLesson = lessonIndex > 0 ? allLessons[lessonIndex - 1] : undefined;
+          const lessonIndex = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
+          const prevLesson = lessonIndex > 0 ? ALL_CURRICULUM_LESSONS[lessonIndex - 1] : undefined;
           const reqLabel = prevLesson
             ? `Lesson ${prevLesson.unitNumber}.${prevLesson.lessonNumber}`
             : "Lesson 1.1";
@@ -453,44 +429,29 @@ function CurriculumPage() {
   const search = Route.useSearch();
   const store = useStickFlowStore();
   const navigate = useNavigate();
-  const activeTrack: CurriculumTrackId = search.track === "dimitri" ? "dimitri" : "core";
 
   const [placementOpen, setPlacementOpen] = useState(false);
   const [principlesOpen, setPrinciplesOpen] = useState(false);
-  const [guideUnit, setGuideUnit] = useState<DimitriUnit | null>(null);
+  const [guideUnit, setGuideUnit] = useState<CurriculumUnit | null>(null);
 
-  const isDimitri = activeTrack === "dimitri";
-  const allLessons: readonly CurriculumLesson[] = isDimitri
-    ? ALL_DIMITRI_LESSONS
-    : ALL_CURRICULUM_LESSONS;
-  const units: readonly CurriculumUnit[] = isDimitri
-    ? DIMITRI_CURRICULUM_UNITS
-    : CURRICULUM_UNITS;
-  const unlocks = isDimitri
-    ? evaluateDimitriUnlocks(store.progress.lessonProgress, store.progress.placementLevel)
-    : evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
-
-  const totalLessons = allLessons.length;
-  const masteredCount = allLessons.filter((l) => unlocks.masteredLessonIds.has(l.id)).length;
+  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
+  const totalLessons = ALL_CURRICULUM_LESSONS.length;
+  const masteredCount = ALL_CURRICULUM_LESSONS.filter((l) =>
+    unlocks.masteredLessonIds.has(l.id),
+  ).length;
   const pct = Math.round((masteredCount / Math.max(1, totalLessons)) * 100);
 
-  const highestUnlockedUnitIndex = units.reduce(
+  const highestUnlockedUnitIndex = CURRICULUM_UNITS.reduce(
     (maxIdx, unit, idx) =>
       unit.lessons.some((l) => unlocks.unlockedLessonIds.has(l.id)) ? idx : maxIdx,
     0,
   );
-  const defaultVisibleCount = Math.min(units.length, highestUnlockedUnitIndex + 2);
-  const showAllUnits = Boolean(search.all) || defaultVisibleCount >= units.length;
-  const visibleUnits = showAllUnits ? units : units.slice(0, defaultVisibleCount);
-  const hiddenCount = units.length - visibleUnits.length;
-
-  const switchTrack = (nextTrack: CurriculumTrackId) => {
-    void navigate({
-      to: "/curriculum",
-      replace: true,
-      search: nextTrack === "dimitri" ? { track: "dimitri" } : {},
-    });
-  };
+  const defaultVisibleCount = Math.min(CURRICULUM_UNITS.length, highestUnlockedUnitIndex + 2);
+  const showAllUnits = Boolean(search.all) || defaultVisibleCount >= CURRICULUM_UNITS.length;
+  const visibleUnits = showAllUnits
+    ? CURRICULUM_UNITS
+    : CURRICULUM_UNITS.slice(0, defaultVisibleCount);
+  const hiddenCount = CURRICULUM_UNITS.length - visibleUnits.length;
 
   return (
     <PageContainer>
@@ -498,15 +459,13 @@ function CurriculumPage() {
         title="Curriculum"
         actions={
           <>
-            {isDimitri ? (
-              <Button
-                variant="secondary"
-                leadingIcon={BookOpen}
-                onClick={() => setPrinciplesOpen(true)}
-              >
-                Practice system
-              </Button>
-            ) : null}
+            <Button
+              variant="secondary"
+              leadingIcon={BookOpen}
+              onClick={() => setPrinciplesOpen(true)}
+            >
+              Practice system
+            </Button>
             <Tooltip
               content="Pass a scored passage at 85% accuracy to unlock later units."
               side="bottom"
@@ -528,7 +487,6 @@ function CurriculumPage() {
                   search={{
                     kind: "lesson",
                     id: unlocks.nextRecommendedLesson.id,
-                    track: isDimitri ? "dimitri" : undefined,
                     returnTo: "/curriculum",
                   }}
                 />
@@ -541,31 +499,13 @@ function CurriculumPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs
-          size="compact"
-          selectedIndex={isDimitri ? 1 : 0}
-          onSelect={(idx) => switchTrack(idx === 1 ? "dimitri" : "core")}
-          aria-label="Curriculum track"
-        >
-          <TabsItem index={0} label="StickFlow Core (18)" />
-          <TabsItem index={1} label="Dimitri Fantini Method (32)" />
-        </Tabs>
-
-        {isDimitri ? (
-          <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-            Synthesized from 96 lessons on @DimitriFantini
-          </span>
-        ) : null}
-      </div>
-
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={cn(typeClass("body"), "tabular-nums text-foreground")}>
             {masteredCount} of {totalLessons} lessons mastered
           </span>
-          <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
-            {pct}%
+          <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+            Dimitri Fantini Method · Synthesized from 96 lessons on @DimitriFantini · {pct}%
           </span>
         </div>
         <ProgressBar value={pct} max={100} label="Curriculum mastery progress" />
@@ -576,13 +516,9 @@ function CurriculumPage() {
           <UnitSection
             key={unit.unitNumber}
             unit={unit}
-            track={activeTrack}
-            allLessons={allLessons}
             unlocks={unlocks}
             lessonProgress={store.progress.lessonProgress}
-            onOpenUnitGuide={
-              isDimitri ? () => setGuideUnit(unit as DimitriUnit) : undefined
-            }
+            onOpenUnitGuide={() => setGuideUnit(unit)}
           />
         ))}
       </div>
@@ -594,7 +530,7 @@ function CurriculumPage() {
             onClick={() =>
               void navigate({
                 to: "/curriculum",
-                search: isDimitri ? { track: "dimitri", all: true } : { all: true },
+                search: { all: true },
               })
             }
           >
@@ -614,7 +550,6 @@ function CurriculumPage() {
             search: {
               kind: "placement",
               id: String(stage),
-              track: isDimitri ? "dimitri" : undefined,
               returnTo: "/curriculum",
             },
           });

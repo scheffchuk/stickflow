@@ -62,7 +62,7 @@ import {
   type SpeedTrainerState,
   type TimingPreset,
 } from "@/domain/grader";
-import { getYouTubeUrl, type LessonCoaching } from "@/domain/dimitriCurriculum";
+import { getYouTubeUrl, type LessonCoaching } from "@/domain/curriculum";
 import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatsPerMeasure,

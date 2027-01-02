@@ -149,7 +149,7 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
   });
 
   it("slices measure ranges and extracts missed bars accurately", () => {
-    const lesson = CURRICULUM_UNITS[0]!.lessons[0]!.score;
+    const lesson = CURRICULUM_UNITS[0]!.lessons[2]!.score;
     const sliced = sliceScoreMeasures(lesson, 2, 3);
     expect(sliced.bars).toBe(2);
     expect(sliced.notes[0]?.beat).toBe(0);
@@ -162,7 +162,7 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
 
 describe("Timing Grader, Dropout, and Speed Trainer", () => {
   it("grades perfect, early, late, wrong-hand, miss, and auto-calibration offset hints", () => {
-    const score = CURRICULUM_UNITS[0]!.lessons[0]!.score;
+    const score = CURRICULUM_UNITS[0]!.lessons[2]!.score;
     const bpm = score.bpm;
 
     const perfectHits: HitEvent[] = score.notes.map((n) => ({
@@ -248,7 +248,7 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
     expect(loopedRes.accuracy).toBe(100);
     expect(loopedRes.missCount).toBe(0);
 
-    const kitLesson = CURRICULUM_UNITS[0]!.lessons[2]!.score;
+    const kitLesson = CURRICULUM_UNITS[7]!.lessons[0]!.score;
     const wrongPieceHits: HitEvent[] = kitLesson.notes.map((n) => ({
       timeSec: beatToSeconds(n.beat, kitLesson.bpm),
       piece: "tom-floor",
@@ -381,7 +381,7 @@ describe("Hard-Locked Curriculum & Gamification", () => {
     };
     const unlocks = evaluateUnlocks(snapshot.lessonProgress, 0);
     const badges = evaluateBadges(snapshot, unlocks);
-    expect(badges).toHaveLength(30);
+    expect(badges).toHaveLength(29);
     expect(badges.find((b) => b.id === "dropout-8")?.earned).toBe(true);
     expect(badges.find((b) => b.id === "creator")?.earned).toBe(true);
 

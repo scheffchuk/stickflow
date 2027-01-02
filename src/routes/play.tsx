@@ -17,11 +17,6 @@ import {
   type UnlockState,
 } from "@/domain/curriculum";
 import {
-  ALL_DIMITRI_LESSONS,
-  evaluateDimitriUnlocks,
-  type CurriculumTrackId,
-} from "@/domain/dimitriCurriculum";
-import {
   buildDailyChallengeScore,
   buildParrotScore,
   buildPolyrhythmScore,
@@ -62,7 +57,6 @@ type PlayKind =
 export interface PlaySearchParams {
   kind: PlayKind;
   id?: string;
-  track?: CurriculumTrackId;
   step?: number;
   scale?: RoutineScale;
   seed?: number;
@@ -125,8 +119,6 @@ export const Route = createFileRoute("/play")({
     const rawKind = typeof search.kind === "string" ? (search.kind as PlayKind) : "lesson";
     const kind: PlayKind = VALID_KINDS.has(rawKind) ? rawKind : "lesson";
     const id = typeof search.id === "string" && search.id.trim() ? search.id.trim() : undefined;
-    const track: CurriculumTrackId | undefined =
-      search.track === "dimitri" ? "dimitri" : search.track === "core" ? "core" : undefined;
     const step =
       search.step !== undefined ? parseIntInRange(search.step, 0, 20, 0) : undefined;
     const scale =
@@ -166,7 +158,7 @@ export const Route = createFileRoute("/play")({
         ? search.returnTo
         : undefined;
 
-    return { kind, id, track, step, scale, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
+    return { kind, id, step, scale, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
   },
   component: PlayPage,
 });
@@ -175,7 +167,6 @@ function LockedGateView({
   title,
   requirement,
   backTo,
-  track,
   prereqLessonId,
   prereqButtonLabel,
   placementStage,
@@ -183,13 +174,11 @@ function LockedGateView({
   title: string;
   requirement: string;
   backTo: string;
-  track?: CurriculumTrackId;
   prereqLessonId?: string;
   prereqButtonLabel?: string;
   placementStage?: 1 | 2 | 3;
 }) {
   const shape = useShape();
-  const isDimitri = track === "dimitri";
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center p-6">
       <div
@@ -223,7 +212,6 @@ function LockedGateView({
                   search={{
                     kind: "lesson",
                     id: prereqLessonId,
-                    track,
                     returnTo: "/curriculum",
                   }}
                 />
@@ -235,12 +223,7 @@ function LockedGateView({
           ) : (
             <Button
               variant="primary"
-              render={
-                <Link
-                  to="/curriculum"
-                  search={isDimitri ? { track: "dimitri" } : {}}
-                />
-              }
+              render={<Link to="/curriculum" />}
               nativeButton={false}
             >
               Open curriculum
@@ -252,7 +235,7 @@ function LockedGateView({
               render={
                 <Link
                   to="/play"
-                  search={{ kind: "placement", id: String(placementStage), track, returnTo: backTo }}
+                  search={{ kind: "placement", id: String(placementStage), returnTo: backTo }}
                 />
               }
               nativeButton={false}
@@ -263,13 +246,7 @@ function LockedGateView({
           <Button
             variant="ghost"
             leadingIcon={ArrowLeft}
-            render={
-              isDimitri && backTo === "/curriculum" ? (
-                <Link to="/curriculum" search={{ track: "dimitri" }} />
-              ) : (
-                <Link to={backTo} />
-              )
-            }
+            render={<Link to={backTo} />}
             nativeButton={false}
           >
             Go back
@@ -280,42 +257,24 @@ function LockedGateView({
   );
 }
 
-function getTrackLessonLockGate<T extends {
-  id: string;
-  unitNumber: number;
-  lessonNumber: number;
-  title: string;
-}>(
-  lessons: readonly T[],
-  lessonId: string | undefined,
-  unlocks: UnlockState,
-  recommended: T,
-  track: CurriculumTrackId,
-) {
-  const lesson = lessons.find((l) => l.id === lessonId) ?? recommended;
-  const idx = lessons.findIndex((l) => l.id === lesson.id);
+function getLessonLockGate(lessonId: string | undefined, unlocks: UnlockState) {
+  const recommended = unlocks.nextRecommendedLesson;
+  const lesson = ALL_CURRICULUM_LESSONS.find((l) => l.id === lessonId) ?? recommended;
+  const idx = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
   if (unlocks.unlockedLessonIds.has(lesson.id)) {
     return { lesson, idx, lockProps: null };
   }
-  const prev = idx > 0 ? lessons[idx - 1] : recommended;
+  const prev = idx > 0 ? ALL_CURRICULUM_LESSONS[idx - 1] : recommended;
   const targetLesson =
     prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : recommended;
   const placementStage: 1 | 2 | 3 | undefined =
-    track === "dimitri"
-      ? lesson.unitNumber <= 2
-        ? 1
-        : lesson.unitNumber <= 4
-          ? 2
-          : lesson.unitNumber <= 6 || (lesson.unitNumber === 7 && lesson.lessonNumber === 1)
-            ? 3
-            : undefined
-      : lesson.unitNumber <= 2
-        ? 1
-        : lesson.unitNumber <= 4
-          ? 2
-          : lesson.unitNumber <= 5 || (lesson.unitNumber === 6 && lesson.lessonNumber === 1)
-            ? 3
-            : undefined;
+    lesson.unitNumber <= 2
+      ? 1
+      : lesson.unitNumber <= 4
+        ? 2
+        : lesson.unitNumber <= 6 || (lesson.unitNumber === 7 && lesson.lessonNumber === 1)
+          ? 3
+          : undefined;
   const prereqLabel = prev
     ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})`
     : "the previous lesson";
@@ -338,97 +297,17 @@ function getTrackLessonLockGate<T extends {
   };
 }
 
-function DimitriLessonPlayView({
-  lessonId,
-  backTo,
-  dimitriUnlocks,
-}: {
-  lessonId?: string;
-  backTo: string;
-  dimitriUnlocks: UnlockState;
-}) {
-  const navigate = useNavigate();
-  const { lesson, idx, lockProps } = getTrackLessonLockGate(
-    ALL_DIMITRI_LESSONS,
-    lessonId,
-    dimitriUnlocks,
-    dimitriUnlocks.nextRecommendedLesson as (typeof ALL_DIMITRI_LESSONS)[number],
-    "dimitri",
-  );
-  if (lockProps) {
-    return <LockedGateView {...lockProps} backTo={backTo} track="dimitri" />;
-  }
-
-  const nextLesson = idx >= 0 ? ALL_DIMITRI_LESSONS[idx + 1] : undefined;
-  const nextAction: PracticeStageNextAction | null =
-    nextLesson && dimitriUnlocks.unlockedLessonIds.has(nextLesson.id)
-      ? {
-          label: `Next: ${nextLesson.unitNumber}.${nextLesson.lessonNumber}`,
-          onClick: () =>
-            void navigate({
-              to: "/play",
-              search: {
-                kind: "lesson",
-                id: nextLesson.id,
-                track: "dimitri",
-                returnTo: backTo,
-              },
-            }),
-        }
-      : null;
-
-  return (
-    <PracticeStage
-      score={lesson.score}
-      backTo={backTo}
-      backLabel="Back to Dimitri Fantini Method"
-      onBack={
-        backTo === "/curriculum"
-          ? () => void navigate({ to: "/curriculum", search: { track: "dimitri" } })
-          : undefined
-      }
-      lessonMeta={{
-        lessonId: lesson.id,
-        targetBpm: lesson.targetBpm,
-        minAccuracy: lesson.minAccuracy,
-      }}
-      coaching={lesson.coaching}
-      nextAction={nextAction}
-    />
-  );
-}
-
 function LessonPlayView({
   lessonId,
-  track,
   backTo,
   unlocks,
-  dimitriUnlocks,
 }: {
   lessonId?: string;
-  track?: CurriculumTrackId;
   backTo: string;
   unlocks: UnlockState;
-  dimitriUnlocks: UnlockState;
 }) {
   const navigate = useNavigate();
-  if (track === "dimitri" || lessonId?.startsWith("df-")) {
-    return (
-      <DimitriLessonPlayView
-        lessonId={lessonId}
-        backTo={backTo}
-        dimitriUnlocks={dimitriUnlocks}
-      />
-    );
-  }
-
-  const { lesson, idx, lockProps } = getTrackLessonLockGate(
-    ALL_CURRICULUM_LESSONS,
-    lessonId,
-    unlocks,
-    unlocks.nextRecommendedLesson,
-    "core",
-  );
+  const { lesson, idx, lockProps } = getLessonLockGate(lessonId, unlocks);
   if (lockProps) {
     return <LockedGateView {...lockProps} backTo={backTo} />;
   }
@@ -455,6 +334,7 @@ function LessonPlayView({
         targetBpm: lesson.targetBpm,
         minAccuracy: lesson.minAccuracy,
       }}
+      coaching={lesson.coaching}
       nextAction={nextAction}
     />
   );
@@ -463,29 +343,20 @@ function LessonPlayView({
 function PlacementPlayView({
   stageId,
   backTo,
-  track,
 }: {
   stageId?: string;
   backTo: string;
-  track?: CurriculumTrackId;
 }) {
   const navigate = useNavigate();
   const [passed, setPassed] = useState(false);
   const stageNum = parseIntInRange(stageId, 1, 3, 1);
   const stage =
     PLACEMENT_TEST_STAGES.find((s) => s.stage === stageNum) ?? PLACEMENT_TEST_STAGES[0]!;
-  const isDimitri = track === "dimitri";
 
   return (
     <PracticeStage
       score={stage.score}
       backTo={backTo}
-      backLabel={isDimitri ? "Back to Dimitri Fantini Method" : undefined}
-      onBack={
-        isDimitri && backTo === "/curriculum"
-          ? () => void navigate({ to: "/curriculum", search: { track: "dimitri" } })
-          : undefined
-      }
       placementMeta={{
         stage: stage.stage,
         targetBpm: stage.targetBpm,
@@ -495,11 +366,7 @@ function PlacementPlayView({
         passed
           ? {
               label: "Continue to Curriculum",
-              onClick: () =>
-                void navigate({
-                  to: "/curriculum",
-                  search: isDimitri ? { track: "dimitri" } : {},
-                }),
+              onClick: () => void navigate({ to: "/curriculum" }),
             }
           : null
       }
@@ -666,7 +533,7 @@ function PolyrhythmPlayView({
     return (
       <LockedGateView
         title="Polyrhythm Trainer is locked"
-        requirement="Master Unit 3 (Essential Rudiments & Sticking)—or pass Placement Test Stage 2—to unlock the 7-stage Polyrhythm Trainer."
+        requirement="Master Unit 3 (Weak-Hand Symmetry & Unison Control)—or pass Placement Test Stage 2—to unlock the 7-stage Polyrhythm Trainer."
         backTo={backTo}
         prereqLessonId={unlocks.nextRecommendedLesson.id}
         prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
@@ -724,7 +591,7 @@ function getParrotLockGate(level: RhythmLevel, mode: ScoreMode, unlocks: UnlockS
     return {
       title: "Kit Groove Echo is locked",
       requirement:
-        "Master Unit 2 (Core Rock & Pop Grooves)—or pass Placement Test Stage 1—to unlock Kit Groove Echo.",
+        "Master Unit 2 (Single-Stroke Flow & Tension-Free Speed)—or pass Placement Test Stage 1—to unlock Kit Groove Echo.",
       prereqLessonId: unlocks.nextRecommendedLesson.id,
       prereqButtonLabel: nextLabel,
       placementStage: 1 as const,
@@ -991,25 +858,13 @@ function PlayPage() {
   const search = Route.useSearch();
   const store = useStickFlowStore();
   const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
-  const dimitriUnlocks = evaluateDimitriUnlocks(
-    store.progress.lessonProgress,
-    store.progress.placementLevel,
-  );
   const backTo = search.returnTo ?? DEFAULT_RETURNS[search.kind];
 
   switch (search.kind) {
     case "lesson":
-      return (
-        <LessonPlayView
-          lessonId={search.id}
-          track={search.track}
-          backTo={backTo}
-          unlocks={unlocks}
-          dimitriUnlocks={dimitriUnlocks}
-        />
-      );
+      return <LessonPlayView lessonId={search.id} backTo={backTo} unlocks={unlocks} />;
     case "placement":
-      return <PlacementPlayView stageId={search.id} backTo={backTo} track={search.track} />;
+      return <PlacementPlayView stageId={search.id} backTo={backTo} />;
     case "rudiment":
       return <RudimentPlayView rudimentId={search.id} backTo={backTo} unlocks={unlocks} />;
     case "routine":

@@ -630,10 +630,6 @@ export const PAS_40_RUDIMENTS: readonly RudimentDefinition[] = [
   },
 ];
 
-export function getRudimentById(id: string): RudimentDefinition | undefined {
-  return PAS_40_RUDIMENTS.find((r) => r.id === id);
-}
-
 export function buildRudimentScore(rudiment: RudimentDefinition, bpm?: number): DrumScore {
   const notes: DrumNote[] = [];
   let cursor = 0;

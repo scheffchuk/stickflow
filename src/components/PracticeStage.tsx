@@ -275,10 +275,15 @@ function RoutineCueStrip({
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <Badge color={blockFinished ? "emerald" : "accent"} variant="solid" size="compact">
+        <Badge
+          color={blockFinished ? "emerald" : "accent"}
+          variant="solid"
+          size="compact"
+          className="shrink-0"
+        >
           Step {block.stepIndex + 1}/{block.totalSteps}
         </Badge>
-        <span className={cn(typeClass("caption"), "truncate text-foreground")}>
+        <span className={cn(typeClass("caption"), "min-w-0 truncate text-foreground")}>
           {block.focusCue}
         </span>
       </div>

@@ -660,12 +660,7 @@ function LiveFeedbackPill({
   playheadVisualX: number;
   effectiveTheme: "dark" | "light";
 }) {
-  const hasDynamicIssue =
-    liveFeedback.dynamicVerdict === "too-soft" || liveFeedback.dynamicVerdict === "too-loud";
-  const color =
-    hasDynamicIssue && liveFeedback.verdict === "perfect"
-      ? verdictHex("late", effectiveTheme)
-      : verdictHex(liveFeedback.verdict, effectiveTheme);
+  const color = verdictHex(liveFeedback.verdict, effectiveTheme);
   const offsetText =
     liveFeedback.offsetMs !== null
       ? ` ${liveFeedback.offsetMs >= 0 ? "+" : ""}${liveFeedback.offsetMs}ms`
@@ -688,7 +683,7 @@ function LiveFeedbackPill({
     >
       {liveFeedback.labelOverride ?? formatVerdictLabel(liveFeedback.verdict)}
       {offsetText}
-      {dynamicText}
+      {dynamicText ? <span className="text-foreground">{dynamicText}</span> : null}
     </div>
   );
 }

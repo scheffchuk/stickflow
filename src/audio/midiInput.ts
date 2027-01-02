@@ -34,7 +34,7 @@ type LearnListener = (noteNumber: number) => void;
 type DevicesListener = (devices: MidiDeviceInfo[]) => void;
 type MonitorListener = (event: MidiMonitorEvent, hiHatCcValue: number | null) => void;
 
-const MAX_MONITOR_EVENTS = 12;
+const MAX_MONITOR_EVENTS = 8;
 
 export class MidiInputManager {
   private access: MIDIAccess | null = null;

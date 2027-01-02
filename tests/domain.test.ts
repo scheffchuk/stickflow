@@ -425,7 +425,7 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
     expect(keyRes.dynamicAccuracyPct).toBeNull();
   });
 
-  it("computes Gap Click bar muting across loops while never muting count-in bars", () => {
+  it("computes Gap Click bar muting cycle and keeps negative count-in indices unmuted", () => {
     const cfg = clampGapClickConfig({ enabled: true, playBars: 3, muteBars: 1 });
     expect(isGapClickBarMuted(-1, cfg)).toBe(false);
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((bar) => isGapClickBarMuted(bar, cfg))).toEqual([

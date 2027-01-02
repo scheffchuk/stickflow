@@ -79,7 +79,6 @@ export interface NoteEvaluation {
   expectedHand?: Hand;
   verdict: NoteVerdictKind;
   dynamicVerdict?: DynamicVerdictKind;
-  playedVelocity?: number;
   offsetMs: number | null;
   playedPiece?: DrumPiece;
   playedHand?: Hand;
@@ -347,7 +346,6 @@ export function gradePerformance(
       expectedHand: exp.note.hand,
       verdict,
       dynamicVerdict,
-      playedVelocity: hitHasDynamics ? matchedHit.velocity : undefined,
       offsetMs: roundedOffset,
       playedPiece: matchedHit.piece,
       playedHand: matchedHit.hand,

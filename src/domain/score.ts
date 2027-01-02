@@ -548,9 +548,7 @@ export function clampGapClickConfig(
 
 export function isGapClickBarMuted(barIndex: number, config: GapClickConfig): boolean {
   if (!config.enabled || barIndex < 0) return false;
-  const playBars = Math.max(1, Math.round(config.playBars));
-  const muteBars = Math.max(0, Math.round(config.muteBars));
-  if (muteBars <= 0) return false;
-  const cycle = playBars + muteBars;
-  return barIndex % cycle >= playBars;
+  const clamped = clampGapClickConfig(config);
+  const cycle = clamped.playBars + clamped.muteBars;
+  return barIndex % cycle >= clamped.playBars;
 }

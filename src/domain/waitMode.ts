@@ -1,5 +1,4 @@
 import {
-  beatsPerMeasure,
   DRUM_PIECES,
   normalizePieceForComparison,
   type DrumNote,
@@ -12,7 +11,6 @@ import {
 export interface WaitSlice {
   index: number;
   beat: number;
-  bar: number;
   notes: readonly DrumNote[];
 }
 
@@ -25,7 +23,6 @@ type WaitHitOutcomeKind =
 
 export interface WaitHitOutcome {
   kind: WaitHitOutcomeKind;
-  matchedNoteId?: string;
   completedNoteIds: readonly string[];
   wrappedLoop: boolean;
 }
@@ -34,7 +31,6 @@ export interface WaitModeState {
   slices: readonly WaitSlice[];
   currentIndex: number;
   satisfiedNoteIds: readonly string[];
-  completedSlices: number;
   totalMistakes: number;
   completed: boolean;
 }
@@ -43,7 +39,6 @@ const SLICE_BEAT_EPSILON = 0.002;
 
 function buildWaitSlices(score: DrumScore): WaitSlice[] {
   if (score.notes.length === 0) return [];
-  const barBeats = beatsPerMeasure(score.timeSignature);
   const sorted = [...score.notes].sort((a, b) => a.beat - b.beat);
   const slices: WaitSlice[] = [];
 
@@ -58,7 +53,6 @@ function buildWaitSlices(score: DrumScore): WaitSlice[] {
       slices.push({
         index: slices.length,
         beat: note.beat,
-        bar: Math.floor(note.beat / barBeats) + 1,
         notes: [note],
       });
     }
@@ -73,7 +67,6 @@ export function createWaitModeState(score: DrumScore): WaitModeState {
     slices,
     currentIndex: 0,
     satisfiedNoteIds: [],
-    completedSlices: 0,
     totalMistakes: 0,
     completed: slices.length === 0,
   };
@@ -124,7 +117,6 @@ export function applyWaitModeHit(
       },
       outcome: {
         kind,
-        matchedNoteId: pieceOnlyMatch?.id ?? remaining[0]?.id,
         completedNoteIds: [],
         wrappedLoop: false,
       },
@@ -143,14 +135,12 @@ export function applyWaitModeHit(
       },
       outcome: {
         kind: "slice-progress",
-        matchedNoteId: exactMatch.id,
         completedNoteIds: [exactMatch.id],
         wrappedLoop: false,
       },
     };
   }
 
-  const nextCompletedSlices = state.completedSlices + 1;
   const isLastSlice = state.currentIndex >= state.slices.length - 1;
 
   if (isLastSlice && !options.loop) {
@@ -158,12 +148,10 @@ export function applyWaitModeHit(
       next: {
         ...state,
         satisfiedNoteIds: [],
-        completedSlices: nextCompletedSlices,
         completed: true,
       },
       outcome: {
         kind: "score-complete",
-        matchedNoteId: exactMatch.id,
         completedNoteIds: slice.notes.map((n) => n.id),
         wrappedLoop: false,
       },
@@ -175,12 +163,10 @@ export function applyWaitModeHit(
       ...state,
       currentIndex: isLastSlice ? 0 : state.currentIndex + 1,
       satisfiedNoteIds: [],
-      completedSlices: nextCompletedSlices,
       completed: false,
     },
     outcome: {
       kind: "slice-complete",
-      matchedNoteId: exactMatch.id,
       completedNoteIds: slice.notes.map((n) => n.id),
       wrappedLoop: isLastSlice,
     },

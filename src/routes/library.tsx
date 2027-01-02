@@ -5,6 +5,7 @@ import { getDrumAudioEngine } from "@/audio/drumEngine";
 import { NotationPreview } from "@/components/NotationStage";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { useResolvedTheme } from "@/components/theme-provider";
+import { ConfirmAlertDialog } from "@/components/ui/alert-dialog";
 import { Banner, BannerDescription } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import {
@@ -248,18 +249,18 @@ function StepGridMatrix({
 function SavedGroovesSection({
   customScores,
   onPlay,
-  onDelete,
+  onRequestDelete,
 }: {
   customScores: readonly CustomStoredScore[];
   onPlay: (id: string) => void;
-  onDelete: (id: string) => void;
+  onRequestDelete: (score: { id: string; title: string }) => void;
 }) {
   if (customScores.length === 0) return null;
 
   return (
     <section className="flex flex-col gap-3">
       <h2
-        className={cn(typeClass("title"), "text-foreground")}
+        className={cn(typeClass("title"), "text-balance text-foreground")}
         style={{ fontVariationSettings: fontWeights.semibold }}
       >
         Saved grooves
@@ -295,7 +296,9 @@ function SavedGroovesSection({
                   size="icon-compact"
                   variant="ghost"
                   aria-label={`Delete ${item.score.title}`}
-                  onClick={() => onDelete(item.score.id)}
+                  onClick={() =>
+                    onRequestDelete({ id: item.score.id, title: item.score.title })
+                  }
                 >
                   <Trash2 />
                 </Button>
@@ -409,7 +412,7 @@ function EditorControlsToolbar({
           value={title}
           onChange={(e) => onTitleChange(e.target.value)}
           aria-label="Groove name"
-          className="w-52"
+          className="w-full sm:w-52"
         />
 
         <Tabs
@@ -507,6 +510,7 @@ function LibraryEditorPage() {
   const [grid, setGrid] = useState<Record<string, GridCell>>(() => ({ ...INITIAL_GRID }));
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; title: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const mode: ScoreMode = search.mode ?? "kit";
@@ -721,7 +725,35 @@ function LibraryEditorPage() {
         onPlay={(id) =>
           void navigate({ to: "/play", search: { kind: "custom", id, returnTo: "/library" } })
         }
-        onDelete={(id) => deleteLocalCustomScore(id)}
+        onRequestDelete={setPendingDelete}
+      />
+
+      <ConfirmAlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => (!open ? setPendingDelete(null) : undefined)}
+        title="Delete saved groove?"
+        description={
+          pendingDelete
+            ? `"${pendingDelete.title}" will be permanently removed from this device.`
+            : ""
+        }
+        actions={
+          <>
+            <Button variant="secondary" size="compact" onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="compact"
+              onClick={() => {
+                if (pendingDelete) deleteLocalCustomScore(pendingDelete.id);
+                setPendingDelete(null);
+              }}
+            >
+              Delete groove
+            </Button>
+          </>
+        }
       />
     </PageContainer>
   );

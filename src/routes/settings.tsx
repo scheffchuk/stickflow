@@ -155,7 +155,7 @@ function LatencyCalibrationSection({ latencyOffsetMs }: { latencyOffsetMs: numbe
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             Audio latency
@@ -193,7 +193,7 @@ function LatencyCalibrationSection({ latencyOffsetMs }: { latencyOffsetMs: numbe
             shape.container,
           )}
         >
-          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+          <p className={cn(typeClass("body"), "text-pretty tabular-nums text-muted-foreground")}>
             {calibrating ? (
               <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
                 Tap on each click with <Kbd>Space</Kbd> <Kbd>F</Kbd> <Kbd>J</Kbd>
@@ -204,7 +204,7 @@ function LatencyCalibrationSection({ latencyOffsetMs }: { latencyOffsetMs: numbe
           </p>
           {calibrating ? (
             <Button variant="secondary" onClick={registerCalibrationTap}>
-              Tap on click ({calibDeltas.length}/8)
+              <span className="tabular-nums">Tap on click ({calibDeltas.length}/8)</span>
             </Button>
           ) : calibSuggestedMs !== null ? (
             <Button
@@ -212,7 +212,7 @@ function LatencyCalibrationSection({ latencyOffsetMs }: { latencyOffsetMs: numbe
               size="compact"
               onClick={() => updatePreferences({ latencyOffsetMs: calibSuggestedMs })}
             >
-              Apply {formatLatency(calibSuggestedMs)}
+              <span className="tabular-nums">Apply {formatLatency(calibSuggestedMs)}</span>
             </Button>
           ) : null}
         </div>
@@ -231,7 +231,7 @@ function PreferencesSection({
   return (
     <section className="flex flex-col gap-5 border-t border-border/60 pt-8">
       <h2
-        className={cn(typeClass("title"), "text-foreground")}
+        className={cn(typeClass("title"), "text-balance text-foreground")}
         style={{ fontVariationSettings: fontWeights.semibold }}
       >
         Preferences
@@ -239,7 +239,7 @@ function PreferencesSection({
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-h-6 items-center gap-2">
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>
               Default snare input
             </span>
@@ -257,13 +257,13 @@ function PreferencesSection({
             <TabsItem index={0} label="Microphone" />
             <TabsItem index={1} label="Touch / Keys" />
           </Tabs>
-          <p className={cn(typeClass("caption"), "text-muted-foreground")}>
+          <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
             Microphone detection is recommended for practicing on a real pad or acoustic snare.
           </p>
         </div>
 
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-h-6 items-center gap-1.5">
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>
               Timing strictness
             </span>
@@ -424,7 +424,7 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h2
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             MIDI drum kit
@@ -538,7 +538,7 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
         {hiddenPadsCount > 0 ? (
           <div>
             <Button variant="ghost" size="compact" onClick={() => setShowAllPads(true)}>
-              Show more pads ({hiddenPadsCount})
+              <span className="tabular-nums">Show more pads ({hiddenPadsCount})</span>
             </Button>
           </div>
         ) : null}
@@ -574,7 +574,7 @@ function SettingsPage() {
       <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-8">
         <div className="flex items-center gap-2">
           <h2
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             Backup

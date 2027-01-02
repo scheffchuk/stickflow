@@ -1,8 +1,6 @@
 import { SnareDrum3D } from "@/components/SnareDrum3D";
-import { SnareTouchSurface } from "@/components/SnareTouchSurface";
 import { InstrumentPad } from "@/components/ui/instrument-pad";
 import { DRUM_PIECES, type DrumPiece, type Hand, type ScoreMode } from "@/domain/score";
-import { useTouchPrimary } from "@/hooks/use-touch-primary";
 import { fontWeights } from "@/lib/font-weight";
 import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
@@ -19,6 +17,7 @@ interface KitMonitorProps {
   mode: ScoreMode;
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
+  hideSnare?: boolean;
 }
 
 interface DesktopKitPadSpec {
@@ -75,27 +74,12 @@ function SnareDrumMonitor({
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
 }) {
-  const isTouchPrimary = useTouchPrimary();
-
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-between gap-2.5 select-none sm:flex-none sm:justify-center">
+    <div className="mx-auto flex w-full max-w-xl flex-col items-center justify-center select-none">
       <SnareDrum3D
         activeFlashes={activeFlashes}
         onTriggerPad={onTriggerPad}
-        compactOnMobile
       />
-
-      <div
-        className={cn(
-          "w-full flex-1 flex-col",
-          isTouchPrimary ? "flex" : "flex sm:hidden",
-        )}
-      >
-        <SnareTouchSurface
-          activeFlashes={activeFlashes}
-          onTriggerPad={onTriggerPad}
-        />
-      </div>
     </div>
   );
 }
@@ -119,10 +103,10 @@ function DesktopPadGraphic({ pad, lit }: { pad: DesktopKitPadSpec; lit: boolean 
 
   return (
     <g
+      className="sf-kit-pad"
+      data-lit={lit ? "true" : undefined}
       style={{
         transformOrigin: `${pad.cx}px ${pad.cy}px`,
-        transform: lit ? "scale(0.94)" : "scale(1)",
-        transition: "transform 70ms ease-out",
       }}
     >
       {lit ? (
@@ -364,8 +348,14 @@ function MobileDrumKitGrid({
   );
 }
 
-export function KitMonitor({ mode, activeFlashes, onTriggerPad }: KitMonitorProps) {
+export function KitMonitor({
+  mode,
+  activeFlashes,
+  onTriggerPad,
+  hideSnare = false,
+}: KitMonitorProps) {
   if (mode === "snare") {
+    if (hideSnare) return null;
     return <SnareDrumMonitor activeFlashes={activeFlashes} onTriggerPad={onTriggerPad} />;
   }
 

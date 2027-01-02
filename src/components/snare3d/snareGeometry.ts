@@ -37,11 +37,12 @@ export const SNARE_DIMENSIONS = {
 } as const;
 
 export const SNARE_CAMERA = {
-  target: [0, 0.06, 0.10] as const,
+  target: [0, 0.08, 0.24] as const,
   yaw: 0,
   pitch: 0.78,
-  distance: 3.55,
+  distance: 3.85,
   fov: 38,
+  aspectRatio: 1000 / 480,
 } as const;
 
 interface MeshBuilder {

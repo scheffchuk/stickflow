@@ -90,6 +90,64 @@ describe("3D Snare geometry & physics", () => {
     expect(settledPose.leftEnergy).toBe(0);
   });
 
+  it("keeps the snare drum and both full drumsticks inside the camera frustum across idle and strike poses", () => {
+    const meshes = buildSnareSceneGeometries();
+    const rig = orbitRig({
+      target: SNARE_CAMERA.target,
+      yaw: SNARE_CAMERA.yaw,
+      pitch: SNARE_CAMERA.pitch,
+      distance: SNARE_CAMERA.distance,
+    });
+    const camPose = { position: new Float32Array(3), quaternion: new Float32Array(4) };
+    rigPose(rig, camPose);
+    const proj = perspective(
+      { fov: SNARE_CAMERA.fov, near: 0.1, far: 40 },
+      SNARE_CAMERA.aspectRatio,
+      new Float32Array(16),
+    );
+    const mats = { view: new Float32Array(16), viewProjection: new Float32Array(16) };
+    viewMatrices(camPose, proj, mats);
+
+    const assertInFrustum = (mesh: ProceduralMeshData, model: Float32Array) => {
+      for (let i = 0; i < mesh.vertexCount; i++) {
+        const b = i * 9;
+        const x = mesh.vertices[b]!;
+        const y = mesh.vertices[b + 1]!;
+        const z = mesh.vertices[b + 2]!;
+        const wx = model[0]! * x + model[4]! * y + model[8]! * z + model[12]!;
+        const wy = model[1]! * x + model[5]! * y + model[9]! * z + model[13]!;
+        const wz = model[2]! * x + model[6]! * y + model[10]! * z + model[14]!;
+        const cx = mats.viewProjection[0]! * wx + mats.viewProjection[4]! * wy + mats.viewProjection[8]! * wz + mats.viewProjection[12]!;
+        const cy = mats.viewProjection[1]! * wx + mats.viewProjection[5]! * wy + mats.viewProjection[9]! * wz + mats.viewProjection[13]!;
+        const cw = mats.viewProjection[3]! * wx + mats.viewProjection[7]! * wy + mats.viewProjection[11]! * wz + mats.viewProjection[15]!;
+        expect(cw).toBeGreaterThan(0);
+        expect(Math.abs(cx / cw)).toBeLessThan(0.95);
+        expect(Math.abs(cy / cw)).toBeLessThan(0.95);
+      }
+    };
+
+    const anim = createSnareAnimationState();
+    const scratch = {
+      drumMatrix: new Float32Array(16),
+      leftStickMatrix: new Float32Array(16),
+      rightStickMatrix: new Float32Array(16),
+    };
+
+    const idle = evaluateSnarePose(anim, false, scratch);
+    assertInFrustum(meshes.body, idle.drumMatrix);
+    assertInFrustum(meshes.head, idle.drumMatrix);
+    assertInFrustum(meshes.stick, idle.leftStickMatrix);
+    assertInFrustum(meshes.stick, idle.rightStickMatrix);
+
+    triggerSnareHit(anim, "L", 1.25);
+    triggerSnareHit(anim, "R", 1.25);
+    advanceSnareAnimation(anim, 0.022);
+    const peak = evaluateSnarePose(anim, false, scratch);
+    assertInFrustum(meshes.body, peak.drumMatrix);
+    assertInFrustum(meshes.stick, peak.leftStickMatrix);
+    assertInFrustum(meshes.stick, peak.rightStickMatrix);
+  });
+
   it("compiles and executes the snare WGSL render pass on vgpu/mock", async () => {
     const resolved = await resolveShader({
       entry: resolve(process.cwd(), "src/components/snare3d/snare.wgsl"),

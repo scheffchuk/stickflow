@@ -107,7 +107,7 @@ function UnitGuideDialog({
                       >
                         {m.mistake}
                       </p>
-                      <p className={cn(typeClass("caption"), "mt-1 text-muted-foreground")}>
+                      <p className={cn(typeClass("caption"), "mt-1 text-pretty text-muted-foreground")}>
                         {m.fix}
                       </p>
                     </div>
@@ -164,7 +164,7 @@ function ChannelPrinciplesDialog({
           <DialogTitle>{CURRICULUM_PRACTICE_SYSTEM.title}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-5">
-          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+          <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>
             {CURRICULUM_PRACTICE_SYSTEM.subtitle}
           </p>
           <div className="flex flex-col gap-2">
@@ -198,7 +198,7 @@ function ChannelPrinciplesDialog({
                   >
                     {d.mistake}
                   </p>
-                  <p className={cn(typeClass("caption"), "mt-1 text-muted-foreground")}>
+                  <p className={cn(typeClass("caption"), "mt-1 text-pretty text-muted-foreground")}>
                     {d.fix}
                   </p>
                 </div>
@@ -240,7 +240,7 @@ function UnitSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             Unit {unit.unitNumber}: {unit.title}
@@ -256,7 +256,7 @@ function UnitSection({
             Unit guide
           </Button>
           <Tooltip content={unit.unlocksSummary} side="top">
-            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+            <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
               {unit.lessons.filter((l) => unlocks.masteredLessonIds.has(l.id)).length} of{" "}
               {unit.lessons.length} mastered
             </span>
@@ -504,7 +504,7 @@ function CurriculumPage() {
           <span className={cn(typeClass("body"), "tabular-nums text-foreground")}>
             {masteredCount} of {totalLessons} lessons mastered
           </span>
-          <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+          <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
             Dimitri Fantini Method · Synthesized from 96 lessons on @DimitriFantini · {pct}%
           </span>
         </div>

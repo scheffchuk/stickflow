@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PadFlashState } from "@/components/KitMonitor";
+import { SNARE_CAMERA } from "@/components/snare3d/snareGeometry";
 import type { Snare3DRendererHandle } from "@/components/snare3d/snareRenderer";
 import { useResolvedTheme } from "@/components/theme-provider";
 import { InstrumentPad } from "@/components/ui/instrument-pad";
@@ -11,13 +12,88 @@ import { cn } from "@/lib/utils";
 interface SnareDrum3DProps {
   activeFlashes: readonly PadFlashState[];
   onTriggerPad: (piece: DrumPiece, hand?: Hand, velocity?: number) => void;
-  compactOnMobile?: boolean;
+}
+
+function SnareFallbackSvg({
+  leftLit,
+  rightLit,
+}: {
+  leftLit: boolean;
+  rightLit: boolean;
+}) {
+  return (
+    <svg
+      viewBox="0 0 1000 480"
+      aria-hidden="true"
+      className="pointer-events-none block h-full w-full"
+    >
+      <ellipse
+        cx="500"
+        cy="272"
+        rx="208"
+        ry="124"
+        fill="var(--surface-4, var(--muted))"
+        stroke="var(--border)"
+        strokeWidth="4"
+      />
+      <ellipse
+        cx="500"
+        cy="228"
+        rx="204"
+        ry="114"
+        fill="var(--surface-3)"
+        stroke="var(--border)"
+        strokeWidth="5"
+      />
+      <path
+        d="M500 120 A194 106 0 0 0 500 336 Z"
+        fill={leftLit ? "var(--sf-early-soft)" : "transparent"}
+      />
+      <path
+        d="M500 120 A194 106 0 0 1 500 336 Z"
+        fill={rightLit ? "var(--sf-perfect-soft)" : "transparent"}
+      />
+      <line
+        x1="500"
+        y1="126"
+        x2="500"
+        y2="330"
+        stroke="var(--border)"
+        strokeWidth="1.5"
+        strokeDasharray="6 6"
+        opacity="0.7"
+      />
+      <text
+        x="420"
+        y="240"
+        textAnchor="middle"
+        fontFamily="Allo, sans-serif"
+        fontWeight="600"
+        fontSize="36"
+        fill="var(--sf-early)"
+        opacity={leftLit ? 1 : 0.72}
+      >
+        L
+      </text>
+      <text
+        x="580"
+        y="240"
+        textAnchor="middle"
+        fontFamily="Allo, sans-serif"
+        fontWeight="600"
+        fontSize="36"
+        fill="var(--fluid-accent)"
+        opacity={rightLit ? 1 : 0.72}
+      >
+        R
+      </text>
+    </svg>
+  );
 }
 
 export function SnareDrum3D({
   activeFlashes,
   onTriggerPad,
-  compactOnMobile = false,
 }: SnareDrum3DProps) {
   const shape = useShape();
   const resolvedTheme = useResolvedTheme();
@@ -101,9 +177,8 @@ export function SnareDrum3D({
     }
   }, [activeFlashes]);
 
-  if (renderMode === "unavailable") {
-    return null;
-  }
+  const leftLit = activeFlashes.some((f) => f.piece === "snare" && f.hand === "L");
+  const rightLit = activeFlashes.some((f) => f.piece === "snare" && f.hand === "R");
 
   const triggerSurfaceHit = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -119,21 +194,22 @@ export function SnareDrum3D({
 
   return (
     <div
-      className={cn(
-        "relative w-full shrink-0",
-        compactOnMobile ? "max-w-[260px] sm:max-w-[460px]" : "max-w-[460px]",
-      )}
-      style={{ aspectRatio: "920 / 490" }}
+      className="relative w-full max-w-[540px] shrink-0"
+      style={{ aspectRatio: String(SNARE_CAMERA.aspectRatio) }}
       data-snare-renderer={renderMode}
     >
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        className={cn(
-          "block h-full w-full pointer-events-none transition-opacity duration-150",
-          renderMode === "webgpu" ? "opacity-100" : "opacity-0",
-        )}
-      />
+      {renderMode === "unavailable" ? (
+        <SnareFallbackSvg leftLit={leftLit} rightLit={rightLit} />
+      ) : (
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className={cn(
+            "block h-full w-full pointer-events-none transition-opacity duration-150 motion-reduce:transition-none",
+            renderMode === "webgpu" ? "opacity-100" : "opacity-0",
+          )}
+        />
+      )}
 
       <InstrumentPad
         aria-label="Hit snare left hand"
@@ -142,7 +218,7 @@ export function SnareDrum3D({
           if (e.detail === 0) onTriggerPad("snare", "L", 104);
         }}
         className={cn(
-          "absolute left-[18%] top-[24%] h-[62%] w-[32%] cursor-pointer touch-none bg-transparent",
+          "absolute left-[14%] top-[10%] h-[74%] w-[36%] cursor-pointer touch-none bg-transparent",
           shape.container,
         )}
       />
@@ -153,7 +229,7 @@ export function SnareDrum3D({
           if (e.detail === 0) onTriggerPad("snare", "R", 104);
         }}
         className={cn(
-          "absolute right-[18%] top-[24%] h-[62%] w-[32%] cursor-pointer touch-none bg-transparent",
+          "absolute right-[14%] top-[10%] h-[74%] w-[36%] cursor-pointer touch-none bg-transparent",
           shape.container,
         )}
       />

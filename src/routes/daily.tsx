@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Check, Copy, Play, Share2 } from "lucide-react";
+import { Check, Copy, Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { NotationPreview } from "@/components/NotationStage";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
@@ -182,8 +182,7 @@ function DailyChallengePage() {
             <Tooltip content="Copy a link so a friend can play this exact passage" side="bottom">
               <Button
                 variant="secondary"
-                leadingIcon={copied ? Check : Share2}
-                trailingIcon={copied ? undefined : Copy}
+                leadingIcon={copied ? Check : Copy}
                 onClick={() => void copyShareLink()}
               >
                 {copied ? "Link copied" : "Copy link"}
@@ -236,7 +235,7 @@ function DailyChallengePage() {
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2
-            className={cn(typeClass("title"), "text-foreground")}
+            className={cn(typeClass("title"), "text-balance text-foreground")}
             style={{ fontVariationSettings: fontWeights.semibold }}
           >
             Leaderboard
@@ -312,15 +311,41 @@ function DailyChallengePage() {
             </TableBody>
           </Table>
         ) : store.preferences.leaderboardOptIn ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-border px-4 py-4">
-            <span className={cn(typeClass("body"), "text-muted-foreground")}>
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-3 border border-border bg-surface-3 px-4 py-4",
+              shape.container,
+            )}
+          >
+            <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>
               No scores posted yet today.
-            </span>
+            </p>
             <Button variant="secondary" size="compact" onClick={launchPlay}>
               Play challenge
             </Button>
           </div>
-        ) : null}
+        ) : (
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-3 border border-border bg-surface-3 px-4 py-4",
+              shape.container,
+            )}
+          >
+            <p className={cn(typeClass("body"), "text-pretty text-muted-foreground")}>
+              Leaderboard sharing is off. Opt in to compare today&apos;s score with other drummers.
+            </p>
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={() => {
+                updatePreferences({ leaderboardOptIn: true });
+                void syncGuestAndPullCloud().catch(() => undefined);
+              }}
+            >
+              Opt in to leaderboard
+            </Button>
+          </div>
+        )}
       </section>
     </PageContainer>
   );

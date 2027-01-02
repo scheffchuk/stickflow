@@ -21,7 +21,10 @@ export function ProgressBar({
       <progress aria-label={label} value={Math.round(clamped)} max={max} className="sr-only" />
       <div
         aria-hidden="true"
-        className={cn("h-full w-full origin-left transition-transform duration-200 ease-out", shape.bg)}
+        className={cn(
+          "h-full w-full origin-left transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
+          shape.bg,
+        )}
         style={{
           backgroundColor: "var(--fluid-accent)",
           transform: `scaleX(${ratio})`,

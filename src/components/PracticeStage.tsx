@@ -74,6 +74,7 @@ import { formatTimerClock, resolveSessionTransitionKind } from "@/domain/dailySe
 import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatsPerMeasure,
+  buildPreviewSampleScore,
   DRUM_PIECES,
   extractMissedMeasuresScore,
   LEFT_HAND_KEY_CODES,
@@ -136,7 +137,7 @@ export interface PracticeStageProps {
   dailySession?: DailySessionStageConfig;
   coaching?: LessonCoaching;
   hideNotation?: boolean;
-  overrideGuideNotes?: boolean;
+  disablePreview?: boolean;
   disabledPlay?: boolean;
   idlePromptOverride?: string;
   primaryActionOverride?: {
@@ -155,6 +156,8 @@ interface CompletedTakeState {
   newlyMastered: boolean;
   takeKey: number;
 }
+
+const PREVIEW_SAMPLE_BARS = 2;
 
 const KEY_TO_PIECE: Record<string, DrumPiece> = Object.fromEntries(
   Object.values(DRUM_PIECES).map((m) => [m.defaultKeyCode, m.piece]),
@@ -197,6 +200,7 @@ function dispatchPracticeKey(
   ctx: {
     mode: DrumScore["mode"];
     isPlaying: boolean;
+    isPreviewing: boolean;
     disabledPlay: boolean;
     onStart: () => void;
     onRestart: () => void;
@@ -204,7 +208,8 @@ function dispatchPracticeKey(
     onHit: (piece: DrumPiece, velocity: number, hand?: Hand) => void;
   },
 ): void {
-  if (e.code === "Escape" && ctx.isPlaying) {
+  const isActive = ctx.isPlaying || ctx.isPreviewing;
+  if (e.code === "Escape" && isActive) {
     e.preventDefault();
     ctx.onStop();
     return;
@@ -216,14 +221,14 @@ function dispatchPracticeKey(
   }
   if (e.code === "Enter") {
     e.preventDefault();
-    if (ctx.isPlaying) ctx.onStop();
+    if (isActive) ctx.onStop();
     else if (!ctx.disabledPlay) ctx.onStart();
     return;
   }
   if (ctx.mode === "snare") {
     if (e.code === "Space") {
       e.preventDefault();
-      if (ctx.isPlaying) ctx.onStop();
+      if (isActive) ctx.onStop();
       else if (!ctx.disabledPlay) ctx.onStart();
       return;
     }
@@ -424,7 +429,7 @@ function StageGuideDialog({
               <span className={cn(typeClass("caption"), "text-muted-foreground")}>
                 Mistake to avoid
               </span>
-              <p className={cn(typeClass("caption"), "text-foreground")}>
+              <p className={cn(typeClass("caption"), "text-pretty text-foreground")}>
                 {mistakeToAvoid}
               </p>
             </div>
@@ -433,7 +438,7 @@ function StageGuideDialog({
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>
               Tempo discipline
             </span>
-            <p className={cn(typeClass("caption"), "text-foreground")}>
+            <p className={cn(typeClass("caption"), "text-pretty text-foreground")}>
               {steadyTempoRule}
             </p>
           </div>
@@ -477,16 +482,31 @@ function formatInputLane(lane: InputLane): string {
   }
 }
 
+interface MicLevelSource {
+  getLevel: () => number;
+  subscribe: (listener: (level: number) => void) => () => void;
+}
+
 function MicLevelMeter({
-  level,
+  levelSource,
   threshold,
 }: {
-  level: number;
+  levelSource: MicLevelSource;
   threshold?: number;
 }) {
-  const pct = Math.max(0, Math.min(100, Math.round(level * 100)));
+  const fillRef = useRef<HTMLSpanElement | null>(null);
   const thresholdPct =
     threshold !== undefined ? Math.max(4, Math.min(96, Math.round(threshold * 320))) : null;
+
+  useEffect(() => {
+    const apply = (level: number) => {
+      if (!fillRef.current) return;
+      const clamped = Math.max(0, Math.min(1, level));
+      fillRef.current.style.transform = `scaleX(${clamped})`;
+    };
+    apply(levelSource.getLevel());
+    return levelSource.subscribe(apply);
+  }, [levelSource]);
 
   return (
     <span
@@ -494,9 +514,10 @@ function MicLevelMeter({
       className="relative inline-block h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-hover"
     >
       <span
-        className="block h-full rounded-full transition-[width] duration-75"
+        ref={fillRef}
+        className="block h-full w-full origin-left rounded-full transition-transform duration-75 motion-reduce:transition-none"
         style={{
-          width: `${pct}%`,
+          transform: "scaleX(0)",
           backgroundColor: "var(--fluid-accent)",
         }}
       />
@@ -512,13 +533,13 @@ function MicLevelMeter({
 
 function SnareIdlePrompt({
   micActive,
-  micLevel,
+  micLevelSource,
   micError,
   preferredInputMode,
   isTouchPrimary,
 }: {
   micActive: boolean;
-  micLevel: number;
+  micLevelSource: MicLevelSource;
   micError: string | null;
   preferredInputMode: UserPreferences["preferredInputMode"];
   isTouchPrimary: boolean;
@@ -535,7 +556,7 @@ function SnareIdlePrompt({
           />
           Mic listening (Recommended)
         </span>
-        <MicLevelMeter level={micLevel} />
+        <MicLevelMeter levelSource={micLevelSource} />
         <span>Hit your practice pad or snare</span>
       </div>
     );
@@ -543,7 +564,7 @@ function SnareIdlePrompt({
   if (micError) {
     return (
       <span>
-        Mic unavailable — using {isTouchPrimary ? "touch pads" : "keyboard / pads"}
+        Mic unavailable — using {isTouchPrimary ? "snare pad" : "keyboard / snare"}
       </span>
     );
   }
@@ -561,14 +582,14 @@ function SnareIdlePrompt({
         </span>
         <span>
           {isTouchPrimary
-            ? "Press Play or Mic to listen · or tap L / R below"
+            ? "Press Play or Mic to listen · or tap the snare below"
             : "Press Play or Mic to listen · or use D/F & J/K"}
         </span>
       </div>
     );
   }
   if (isTouchPrimary) {
-    return <span>Tap Left or Right pad below · center louder, edge softer</span>;
+    return <span>Tap the left or right half of the snare · center louder, edge softer</span>;
   }
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
@@ -590,13 +611,13 @@ function SnareIdlePrompt({
 function StageIdlePrompt({
   mode,
   micActive,
-  micLevel,
+  micLevelSource,
   micError,
   preferredInputMode,
 }: {
   mode: DrumScore["mode"];
   micActive: boolean;
-  micLevel: number;
+  micLevelSource: MicLevelSource;
   micError: string | null;
   preferredInputMode: UserPreferences["preferredInputMode"];
 }) {
@@ -606,7 +627,7 @@ function StageIdlePrompt({
     return (
       <SnareIdlePrompt
         micActive={micActive}
-        micLevel={micLevel}
+        micLevelSource={micLevelSource}
         micError={micError}
         preferredInputMode={preferredInputMode}
         isTouchPrimary={isTouchPrimary}
@@ -796,11 +817,11 @@ function StageTopBar({
 
 function MicTransportButton({
   micActive,
-  micLevel,
+  micLevelSource,
   onToggleMic,
 }: {
   micActive: boolean;
-  micLevel: number;
+  micLevelSource: MicLevelSource;
   onToggleMic: () => void;
 }) {
   return (
@@ -821,7 +842,7 @@ function MicTransportButton({
         {micActive ? (
           <span className="inline-flex items-center gap-1.5">
             <span>Mic</span>
-            <MicLevelMeter level={micLevel} />
+            <MicLevelMeter levelSource={micLevelSource} />
           </span>
         ) : (
           <span>Mic</span>
@@ -831,18 +852,57 @@ function MicTransportButton({
   );
 }
 
+function PreviewTransportButton({
+  isPreviewing,
+  previewBars,
+  totalScoreBars,
+  disabled,
+  onTogglePreview,
+}: {
+  isPreviewing: boolean;
+  previewBars: number;
+  totalScoreBars: number;
+  disabled: boolean;
+  onTogglePreview: () => void;
+}) {
+  const barWord = previewBars === 1 ? "bar" : "bars";
+  const tooltip = isPreviewing
+    ? "Stop sample preview"
+    : previewBars < totalScoreBars
+      ? `Hear the first ${previewBars} ${barWord} as a sample`
+      : "Hear a sample of this pattern";
+
+  return (
+    <Tooltip content={tooltip} side="top">
+      <Button
+        variant={isPreviewing ? "tertiary" : "secondary"}
+        leadingIcon={isPreviewing ? Square : Headphones}
+        disabled={disabled}
+        onClick={onTogglePreview}
+      >
+        {isPreviewing ? "Stop" : "Preview"}
+      </Button>
+    </Tooltip>
+  );
+}
+
 function StageTransportStrip({
   mode,
   isPlaying,
+  isPreviewing,
+  canPreview,
+  previewBars,
+  totalScoreBars,
   disabledPlay,
   primaryActionOverride,
   loopEnabled,
   metronomeSubdivision,
   speedTrainer,
   micActive,
-  micLevel,
+  micLevelSource,
   hasMissedOverride,
   onPlayOrStop,
+  onTogglePreview,
   onRestart,
   onDisableLoop,
   onCycleSubdivision,
@@ -852,15 +912,20 @@ function StageTransportStrip({
 }: {
   mode: DrumScore["mode"];
   isPlaying: boolean;
+  isPreviewing: boolean;
+  canPreview: boolean;
+  previewBars: number;
+  totalScoreBars: number;
   disabledPlay: boolean;
   primaryActionOverride?: PracticeStageProps["primaryActionOverride"];
   loopEnabled: boolean;
   metronomeSubdivision: MetronomeSubdivision;
   speedTrainer: SpeedTrainerState;
   micActive: boolean;
-  micLevel: number;
+  micLevelSource: MicLevelSource;
   hasMissedOverride: boolean;
   onPlayOrStop: () => void;
+  onTogglePreview: () => void;
   onRestart: () => void;
   onDisableLoop: () => void;
   onCycleSubdivision: () => void;
@@ -894,6 +959,16 @@ function StageTransportStrip({
         </Button>
       )}
 
+      {canPreview ? (
+        <PreviewTransportButton
+          isPreviewing={isPreviewing}
+          previewBars={previewBars}
+          totalScoreBars={totalScoreBars}
+          disabled={isPlaying || disabledPlay}
+          onTogglePreview={onTogglePreview}
+        />
+      ) : null}
+
       <Tooltip content="Restart exercise" shortcut="⇧R" side="top">
         <Button
           variant="secondary"
@@ -923,7 +998,7 @@ function StageTransportStrip({
       {mode === "snare" ? (
         <MicTransportButton
           micActive={micActive}
-          micLevel={micLevel}
+          micLevelSource={micLevelSource}
           onToggleMic={onToggleMic}
         />
       ) : null}
@@ -1010,6 +1085,7 @@ function StageResultsCard({
   latencyOffsetMs,
   appliedCalibKey,
   nextAction,
+  hidePads = false,
   onPracticeMissedBars,
   onTryAgain,
   onApplyCalibration,
@@ -1019,6 +1095,7 @@ function StageResultsCard({
   latencyOffsetMs: number;
   appliedCalibKey: number | null;
   nextAction?: PracticeStageNextAction | null;
+  hidePads?: boolean;
   onPracticeMissedBars: (bars: number[]) => void;
   onTryAgain: () => void;
   onApplyCalibration: (hintMs: number, takeKey: number) => void;
@@ -1065,7 +1142,7 @@ function StageResultsCard({
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2
-                className={cn(typeClass("title"), "tabular-nums text-foreground")}
+                className={cn(typeClass("title"), "text-balance tabular-nums text-foreground")}
                 style={{ fontVariationSettings: fontWeights.semibold }}
               >
                 {result.accuracy}% accuracy
@@ -1156,7 +1233,7 @@ function StageResultsCard({
 
       <div className="flex justify-center">
         <Button variant="ghost" size="compact" onClick={onDismiss}>
-          Show pads
+          {hidePads ? "Back to stage" : "Show pads"}
         </Button>
       </div>
     </div>
@@ -1168,7 +1245,7 @@ function StageCustomizeInputSection({
   prefs,
   inputLane,
   micActive,
-  micLevel,
+  micLevelSource,
   micError,
   playAlongSelfCheck,
   onSelectInputMode,
@@ -1180,7 +1257,7 @@ function StageCustomizeInputSection({
   prefs: UserPreferences;
   inputLane: InputLane;
   micActive: boolean;
-  micLevel: number;
+  micLevelSource: MicLevelSource;
   micError: string | null;
   playAlongSelfCheck: boolean;
   onSelectInputMode: (mode: UserPreferences["preferredInputMode"]) => void;
@@ -1241,7 +1318,7 @@ function StageCustomizeInputSection({
                 <span className={cn(typeClass("caption"), "text-muted-foreground")}>
                   Live level
                 </span>
-                <MicLevelMeter level={micLevel} threshold={prefs.micThreshold} />
+                <MicLevelMeter levelSource={micLevelSource} threshold={prefs.micThreshold} />
               </div>
             ) : null}
           </div>
@@ -1256,8 +1333,8 @@ function StageCustomizeInputSection({
             <TabsItem index={1} label="Touch / Keyboard" />
           </Tabs>
 
-          <p className={cn(typeClass("caption"), "text-muted-foreground")}>
-            Use your microphone to play on a real practice pad or acoustic snare. Guide snare sound auto-mutes while listening.
+          <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
+            Use your microphone to play on a real practice pad or acoustic snare.
           </p>
 
           {micActive ? (
@@ -1325,7 +1402,6 @@ function StageCustomizeDialog({
   prefs,
   showCountSyllables,
   onToggleCountSyllables,
-  overrideGuideNotes,
   loopEnabled,
   metronomeSubdivision,
   speedTrainer,
@@ -1335,7 +1411,7 @@ function StageCustomizeDialog({
   inputLane,
   mode,
   micActive,
-  micLevel,
+  micLevelSource,
   micError,
   playAlongSelfCheck,
   onUpdateBpm,
@@ -1355,7 +1431,6 @@ function StageCustomizeDialog({
   prefs: UserPreferences;
   showCountSyllables: boolean;
   onToggleCountSyllables: () => void;
-  overrideGuideNotes?: boolean;
   loopEnabled: boolean;
   metronomeSubdivision: MetronomeSubdivision;
   speedTrainer: SpeedTrainerState;
@@ -1365,7 +1440,7 @@ function StageCustomizeDialog({
   inputLane: InputLane;
   mode: DrumScore["mode"];
   micActive: boolean;
-  micLevel: number;
+  micLevelSource: MicLevelSource;
   micError: string | null;
   playAlongSelfCheck: boolean;
   onUpdateBpm: (bpm: number) => void;
@@ -1434,13 +1509,6 @@ function StageCustomizeDialog({
                   updatePreferences({ showBeginnerOverlay: !prefs.showBeginnerOverlay })
                 }
               />
-              {overrideGuideNotes === undefined ? (
-                <Switch
-                  label="Guide drums"
-                  checked={prefs.playGuideNotes}
-                  onToggle={() => updatePreferences({ playGuideNotes: !prefs.playGuideNotes })}
-                />
-              ) : null}
             </div>
           </div>
 
@@ -1513,7 +1581,7 @@ function StageCustomizeDialog({
             prefs={prefs}
             inputLane={inputLane}
             micActive={micActive}
-            micLevel={micLevel}
+            micLevelSource={micLevelSource}
             micError={micError}
             playAlongSelfCheck={playAlongSelfCheck}
             onSelectInputMode={onSelectInputMode}
@@ -1534,10 +1602,11 @@ function usePracticeMic(
   onLaneChange: (lane: InputLane) => void,
 ) {
   const [micActive, setMicActive] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
   const micRef = useRef<MicOnsetDetector | null>(null);
   const micActiveRef = useRef(false);
+  const micLevelRef = useRef(0);
+  const micLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
   const startPromiseRef = useRef<Promise<boolean> | null>(null);
   const autoTriedRef = useRef(false);
   const onHitRef = useRef(onHit);
@@ -1546,6 +1615,26 @@ function usePracticeMic(
     threshold: prefs.micThreshold,
     refractoryMs: prefs.micRefractoryMs,
   });
+
+  const emitMicLevel = useCallback((level: number) => {
+    micLevelRef.current = level;
+    for (const listener of micLevelListenersRef.current) {
+      listener(level);
+    }
+  }, []);
+
+  const micLevelSource = useMemo<MicLevelSource>(
+    () => ({
+      getLevel: () => micLevelRef.current,
+      subscribe: (listener) => {
+        micLevelListenersRef.current.add(listener);
+        return () => {
+          micLevelListenersRef.current.delete(listener);
+        };
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
     onHitRef.current = onHit;
@@ -1569,9 +1658,9 @@ function usePracticeMic(
     micRef.current?.stop();
     micActiveRef.current = false;
     setMicActive(false);
-    setMicLevel(0);
+    emitMicLevel(0);
     onLaneChangeRef.current("keys");
-  }, []);
+  }, [emitMicLevel]);
 
   const startMic = useCallback(async (): Promise<boolean> => {
     if (micActiveRef.current) return true;
@@ -1587,7 +1676,7 @@ function usePracticeMic(
           onOnset: (audioTimeSec, amp) => {
             onHitRef.current("snare", "mic", Math.round(amp * 127), undefined, audioTimeSec);
           },
-          onLevel: setMicLevel,
+          onLevel: emitMicLevel,
         });
         micActiveRef.current = true;
         setMicActive(true);
@@ -1596,7 +1685,7 @@ function usePracticeMic(
       } catch (err) {
         micActiveRef.current = false;
         setMicActive(false);
-        setMicLevel(0);
+        emitMicLevel(0);
         setMicError(err instanceof Error ? err.message : "Could not access microphone");
         return false;
       } finally {
@@ -1606,7 +1695,7 @@ function usePracticeMic(
 
     startPromiseRef.current = run;
     return run;
-  }, []);
+  }, [emitMicLevel]);
 
   useEffect(() => {
     if (mode !== "snare" || prefs.preferredInputMode !== "mic" || micActiveRef.current) return;
@@ -1669,7 +1758,7 @@ function usePracticeMic(
   return {
     micActive,
     micActiveRef,
-    micLevel,
+    micLevelSource,
     micError,
     toggleMic,
     selectInputMode,
@@ -1716,9 +1805,7 @@ function usePracticeSession(opts: {
   metronomeOn: boolean;
   metronomeSubdivision: MetronomeSubdivision;
   playAlongSelfCheck: boolean;
-  micActiveRef: React.RefObject<boolean>;
   suppressLoopScoring?: boolean;
-  overrideGuideNotes?: boolean;
   lessonMeta?: PracticeStageProps["lessonMeta"];
   rudimentId?: string;
   dailyDateKey?: string;
@@ -1737,9 +1824,7 @@ function usePracticeSession(opts: {
     metronomeOn,
     metronomeSubdivision,
     playAlongSelfCheck,
-    micActiveRef,
     suppressLoopScoring = false,
-    overrideGuideNotes,
     lessonMeta,
     rudimentId,
     dailyDateKey,
@@ -1752,6 +1837,7 @@ function usePracticeSession(opts: {
   const [inputLane, setInputLane] = useState<InputLane>("keys");
   const [appliedCalibKey, setAppliedCalibKey] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
   const [flashes, setFlashes] = useState<PadFlashState[]>([]);
   const [liveFeedback, setLiveFeedback] = useState<LiveFeedbackBanner | null>(null);
   const [lastResult, setLastResult] = useState<CompletedTakeState | null>(null);
@@ -1763,15 +1849,23 @@ function usePracticeSession(opts: {
   const cycleSecRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const isPlayingRef = useRef(false);
+  const isPreviewingRef = useRef(false);
+  const previewFlashTimersRef = useRef<Set<number>>(new Set());
   const bpmRef = useRef(bpm);
   const effectiveScoreRef = useRef(effectiveScore);
   const loopEnabledRef = useRef(loopEnabled);
   const speedTrainerRef = useRef(speedTrainer);
   const lastHitLaneRef = useRef<InputLane>(inputLane);
-  const feedbackKeyRef = useRef(0);
   const flashIdRef = useRef(0);
   const takeKeyRef = useRef(0);
   const startPlaybackRef = useRef<(overrideBpm?: number) => void>(() => {});
+
+  const clearPreviewTimers = useCallback(() => {
+    for (const id of previewFlashTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    previewFlashTimersRef.current.clear();
+  }, []);
 
   useEffect(() => {
     bpmRef.current = bpm;
@@ -1782,10 +1876,11 @@ function usePracticeSession(opts: {
 
   useEffect(() => {
     return () => {
+      clearPreviewTimers();
       getDrumAudioEngine().stop();
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [clearPreviewTimers]);
 
   const flashPad = useCallback((piece: DrumPiece, hand?: Hand, intensity?: number) => {
     const id = ++flashIdRef.current;
@@ -1795,6 +1890,7 @@ function usePracticeSession(opts: {
 
   const registerHit = useCallback(
     (piece: DrumPiece, lane: InputLane, velocity: number, hand?: Hand, audioTimeSec?: number) => {
+      if (lane === "mic" && isPreviewingRef.current) return;
       const engine = getDrumAudioEngine();
       engine.ensureContext();
       if (lane !== "mic") engine.triggerPiece(piece, { velocity });
@@ -1822,12 +1918,10 @@ function usePracticeSession(opts: {
       });
       if (!verdictInfo) return;
       stageRef.current?.markNoteVerdict(verdictInfo.noteId, verdictInfo.verdict);
-      feedbackKeyRef.current += 1;
       setLiveFeedback({
         verdict: verdictInfo.verdict,
         offsetMs: verdictInfo.offsetMs,
         pieceLabel: DRUM_PIECES[piece].shortLabel,
-        key: feedbackKeyRef.current,
       });
     },
     [flashPad, playAlongSelfCheck, prefs.latencyOffsetMs, prefs.timingPreset],
@@ -1851,8 +1945,22 @@ function usePracticeSession(opts: {
     return res.accuracy;
   }, [prefs.latencyOffsetMs, prefs.timingPreset]);
 
+  const stopPreview = useCallback(() => {
+    clearPreviewTimers();
+    if (!isPreviewingRef.current) return;
+    getDrumAudioEngine().stop();
+    isPreviewingRef.current = false;
+    setIsPreviewing(false);
+    stageRef.current?.setBeat(null, null);
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, [clearPreviewTimers]);
+
   const stopPlayback = useCallback(
     (gradeIfLooped = false): boolean => {
+      clearPreviewTimers();
       const hitsToGrade =
         lastCompletedCycleHitsRef.current.length > 0
           ? lastCompletedCycleHitsRef.current
@@ -1868,6 +1976,8 @@ function usePracticeSession(opts: {
       getDrumAudioEngine().stop();
       isPlayingRef.current = false;
       setIsPlaying(false);
+      isPreviewingRef.current = false;
+      setIsPreviewing(false);
       stageRef.current?.setBeat(null, null);
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
@@ -1897,6 +2007,7 @@ function usePracticeSession(opts: {
       return true;
     },
     [
+      clearPreviewTimers,
       isWholeScore,
       onTakeComplete,
       playAlongSelfCheck,
@@ -1939,10 +2050,63 @@ function usePracticeSession(opts: {
     [dailyDateKey, isWholeScore, lessonMeta, onTakeComplete, placementMeta, playAlongSelfCheck, prefs, rudimentId, stopPlayback],
   );
 
+  const startPreview = useCallback(() => {
+    const targetScore = effectiveScore;
+    if (targetScore.notes.length === 0) return;
+    stopPlayback(false);
+    const previewScore = buildPreviewSampleScore(targetScore, PREVIEW_SAMPLE_BARS);
+    const runBpm = bpmRef.current;
+    const engine = getDrumAudioEngine();
+    engine.ensureContext();
+    setLastResult(null);
+    setLiveFeedback(null);
+    stageRef.current?.resetLiveMarks();
+
+    const { playStartSec } = engine.startTransport({
+      score: previewScore,
+      bpm: runBpm,
+      countInBars: 0,
+      playMetronome: metronomeOn,
+      metronomeSubdivision,
+      playGuideNotes: true,
+      loop: false,
+      onGuideHit: (note, whenSec) => {
+        const delayMs = Math.max(0, Math.round((whenSec - engine.nowSec()) * 1000));
+        const intensity = note.accent ? 1.15 : note.ghost ? 0.45 : 0.85;
+        const timerId = window.setTimeout(() => {
+          previewFlashTimersRef.current.delete(timerId);
+          if (!isPreviewingRef.current) return;
+          flashPad(note.piece, note.hand, intensity);
+        }, delayMs);
+        previewFlashTimersRef.current.add(timerId);
+      },
+      onComplete: () => stopPreview(),
+    });
+
+    isPreviewingRef.current = true;
+    setIsPreviewing(true);
+
+    const tick = () => {
+      if (!isPreviewingRef.current) return;
+      const beatPos = Math.max(0, (engine.nowSec() - playStartSec) / (60 / runBpm));
+      stageRef.current?.setBeat(beatPos, "Preview");
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, [effectiveScore, flashPad, metronomeOn, metronomeSubdivision, stopPlayback, stopPreview]);
+
   const startPlayback = useCallback(
     (overrideBpm?: number) => {
       const targetScore = effectiveScore;
       const runBpm = overrideBpm ?? bpmRef.current;
+      clearPreviewTimers();
+      isPreviewingRef.current = false;
+      setIsPreviewing(false);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+
       const engine = getDrumAudioEngine();
       engine.ensureContext();
       hitsRef.current = [];
@@ -1953,15 +2117,13 @@ function usePracticeSession(opts: {
       stageRef.current?.resetLiveMarks();
 
       const isLooped = loopEnabledRef.current || speedTrainerRef.current.enabled;
-      const playGuide =
-        overrideGuideNotes ?? (playAlongSelfCheck || (prefs.playGuideNotes && !micActiveRef.current));
       const { playStartSec, totalPlaySec } = engine.startTransport({
         score: targetScore,
         bpm: runBpm,
         countInBars: 1,
         playMetronome: metronomeOn,
         metronomeSubdivision,
-        playGuideNotes: playGuide,
+        playGuideNotes: false,
         loop: isLooped,
         onCycleComplete: () => {
           const cycleHits = hitsRef.current;
@@ -2002,17 +2164,15 @@ function usePracticeSession(opts: {
       rafRef.current = window.requestAnimationFrame(tick);
     },
     [
+      clearPreviewTimers,
       effectiveScore,
       finishTake,
       metronomeOn,
       metronomeSubdivision,
-      micActiveRef,
       onBpmBump,
       onSpeedTrainerChange,
-      overrideGuideNotes,
       playAlongSelfCheck,
       prefs.latencyOffsetMs,
-      prefs.playGuideNotes,
       prefs.timingPreset,
     ],
   );
@@ -2030,6 +2190,8 @@ function usePracticeSession(opts: {
     stageRef,
     isPlaying,
     isPlayingRef,
+    isPreviewing,
+    isPreviewingRef,
     flashes,
     liveFeedback,
     lastResult,
@@ -2040,6 +2202,8 @@ function usePracticeSession(opts: {
     setAppliedCalibKey,
     registerHit,
     peekLoopAccuracy,
+    startPreview,
+    stopPreview,
     startPlayback,
     stopPlayback,
   };
@@ -2050,6 +2214,7 @@ function usePracticeInputListeners(opts: {
   modalOpen: boolean;
   disabledPlay: boolean;
   isPlayingRef: React.RefObject<boolean>;
+  isPreviewingRef: React.RefObject<boolean>;
   registerHit: (
     piece: DrumPiece,
     lane: InputLane,
@@ -2066,6 +2231,7 @@ function usePracticeInputListeners(opts: {
     modalOpen,
     disabledPlay,
     isPlayingRef,
+    isPreviewingRef,
     registerHit,
     startPlayback,
     onRestart,
@@ -2080,7 +2246,7 @@ function usePracticeInputListeners(opts: {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || modalOpen || isEditableElement(e.target)) return;
-      if (e.code === "Enter" && !isPlayingRef.current && onEnterTransition) {
+      if (e.code === "Enter" && !isPlayingRef.current && !isPreviewingRef.current && onEnterTransition) {
         e.preventDefault();
         onEnterTransition();
         return;
@@ -2088,6 +2254,7 @@ function usePracticeInputListeners(opts: {
       dispatchPracticeKey(e, {
         mode,
         isPlaying: isPlayingRef.current,
+        isPreviewing: isPreviewingRef.current,
         disabledPlay,
         onStart: () => startPlayback(),
         onRestart,
@@ -2100,6 +2267,7 @@ function usePracticeInputListeners(opts: {
   }, [
     disabledPlay,
     isPlayingRef,
+    isPreviewingRef,
     modalOpen,
     mode,
     onEnterTransition,
@@ -2220,6 +2388,7 @@ function StageBodyContent({
   resolvedTheme,
   session,
   nextAction,
+  disablePreview,
   disabledPlay,
   primaryActionOverride,
   loopEnabled,
@@ -2230,6 +2399,7 @@ function StageBodyContent({
   onPracticeMissedBars,
   onApplyCalibration,
   onPlayOrStop,
+  onTogglePreview,
   onRestart,
   onDisableLoop,
   onCycleSubdivision,
@@ -2259,6 +2429,7 @@ function StageBodyContent({
   resolvedTheme: "dark" | "light";
   session: ReturnType<typeof usePracticeSession>;
   nextAction?: PracticeStageNextAction | null;
+  disablePreview: boolean;
   disabledPlay: boolean;
   primaryActionOverride?: PracticeStageProps["primaryActionOverride"];
   loopEnabled: boolean;
@@ -2269,6 +2440,7 @@ function StageBodyContent({
   onPracticeMissedBars: (bars: number[]) => void;
   onApplyCalibration: (hintMs: number, key: number) => void;
   onPlayOrStop: () => void;
+  onTogglePreview: () => void;
   onRestart: () => void;
   onDisableLoop: () => void;
   onCycleSubdivision: () => void;
@@ -2278,6 +2450,11 @@ function StageBodyContent({
   const showSessionTransition = Boolean(
     dailySession && (timedCompletion || session.lastResult),
   );
+  const canPreview =
+    !disablePreview && !primaryActionOverride && effectiveScore.notes.length > 0;
+  const previewBars = canPreview
+    ? buildPreviewSampleScore(effectiveScore, PREVIEW_SAMPLE_BARS).bars
+    : 0;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-start gap-2.5 px-3 py-2.5 sm:justify-center sm:gap-4 sm:px-6 sm:py-4 md:gap-6 md:px-10 md:py-6">
@@ -2302,7 +2479,7 @@ function StageBodyContent({
         evaluations={session.lastResult?.result.evaluations}
         liveFeedback={session.liveFeedback}
         hideNotation={hideNotation}
-        isPlaying={session.isPlaying}
+        isPlaying={session.isPlaying || session.isPreviewing}
         continuousLoop={loopEnabled || speedTrainer.enabled}
         idlePrompt={idlePrompt}
         theme={resolvedTheme}
@@ -2316,6 +2493,7 @@ function StageBodyContent({
           lessonMeta={lessonMeta}
           sessionBonusXp={sessionBonusXp}
           sessionCompleted={sessionCompleted}
+          hidePads={effectiveScore.mode === "snare" && mic.micActive}
           calibrationBanner={
             session.lastResult ? (
               <ResultsCalibrationBanner
@@ -2343,6 +2521,7 @@ function StageBodyContent({
           latencyOffsetMs={prefs.latencyOffsetMs}
           appliedCalibKey={session.appliedCalibKey}
           nextAction={nextAction}
+          hidePads={effectiveScore.mode === "snare" && mic.micActive}
           onPracticeMissedBars={onPracticeMissedBars}
           onTryAgain={() => session.startPlayback()}
           onApplyCalibration={onApplyCalibration}
@@ -2353,15 +2532,20 @@ function StageBodyContent({
           <StageTransportStrip
             mode={effectiveScore.mode}
             isPlaying={session.isPlaying}
+            isPreviewing={session.isPreviewing}
+            canPreview={canPreview}
+            previewBars={previewBars}
+            totalScoreBars={effectiveScore.bars}
             disabledPlay={disabledPlay}
             primaryActionOverride={primaryActionOverride}
             loopEnabled={loopEnabled}
             metronomeSubdivision={metronomeSubdivision}
             speedTrainer={speedTrainer}
             micActive={mic.micActive}
-            micLevel={mic.micLevel}
+            micLevelSource={mic.micLevelSource}
             hasMissedOverride={missedOverride !== null}
             onPlayOrStop={onPlayOrStop}
+            onTogglePreview={onTogglePreview}
             onRestart={onRestart}
             onDisableLoop={onDisableLoop}
             onCycleSubdivision={onCycleSubdivision}
@@ -2373,6 +2557,7 @@ function StageBodyContent({
           <KitMonitor
             mode={effectiveScore.mode}
             activeFlashes={session.flashes}
+            hideSnare={mic.micActive}
             onTriggerPad={(piece, hand, velocity) =>
               session.registerHit(piece, "keys", velocity ?? 104, hand)
             }
@@ -2669,7 +2854,7 @@ function PracticeStageInner({
   dailySession,
   coaching,
   hideNotation = false,
-  overrideGuideNotes,
+  disablePreview = false,
   disabledPlay = false,
   idlePromptOverride,
   primaryActionOverride,
@@ -2705,8 +2890,6 @@ function PracticeStageInner({
     [ctrl.bpm, ctrl.effectiveScore, dailySession, onTakeComplete],
   );
 
-  const micActiveMirrorRef = useRef(false);
-
   const session = usePracticeSession({
     effectiveScore: ctrl.effectiveScore,
     bpm: ctrl.bpm,
@@ -2717,9 +2900,7 @@ function PracticeStageInner({
     metronomeOn: ctrl.metronomeOn,
     metronomeSubdivision: ctrl.metronomeSubdivision,
     playAlongSelfCheck: ctrl.playAlongSelfCheck,
-    micActiveRef: micActiveMirrorRef,
     suppressLoopScoring: Boolean(dailySession?.warmUp),
-    overrideGuideNotes,
     lessonMeta,
     rudimentId,
     dailyDateKey,
@@ -2735,10 +2916,6 @@ function PracticeStageInner({
     session.registerHit,
     session.setLane,
   );
-
-  useEffect(() => {
-    micActiveMirrorRef.current = mic.micActive;
-  }, [mic.micActive]);
 
   const startPlaybackWithMic = useCallback(() => {
     getDrumAudioEngine().ensureContext();
@@ -2768,15 +2945,21 @@ function PracticeStageInner({
     modalOpen: ctrl.customizeOpen || ctrl.guideOpen,
     disabledPlay,
     isPlayingRef: session.isPlayingRef,
+    isPreviewingRef: session.isPreviewingRef,
     registerHit: session.registerHit,
     startPlayback: startPlaybackWithMic,
     onRestart: flow.handleRestart,
-    onStop: flow.handleStopRequest,
+    onStop: () => {
+      if (session.isPreviewingRef.current) session.stopPreview();
+      else flow.handleStopRequest();
+    },
     onEnterTransition: flow.handleEnterTransition,
   });
 
   const stopIfPlaying = () => {
-    if (session.isPlayingRef.current) session.stopPlayback(false);
+    if (session.isPlayingRef.current || session.isPreviewingRef.current) {
+      session.stopPlayback(false);
+    }
   };
 
   const updateBpm = (next: number) => {
@@ -2791,7 +2974,7 @@ function PracticeStageInner({
     <StageIdlePrompt
       mode={ctrl.effectiveScore.mode}
       micActive={mic.micActive}
-      micLevel={mic.micLevel}
+      micLevelSource={mic.micLevelSource}
       micError={mic.micError}
       preferredInputMode={prefs.preferredInputMode}
     />
@@ -2838,6 +3021,7 @@ function PracticeStageInner({
         resolvedTheme={resolvedTheme}
         session={session}
         nextAction={nextAction}
+        disablePreview={disablePreview}
         disabledPlay={disabledPlay}
         primaryActionOverride={primaryActionOverride}
         loopEnabled={ctrl.loopEnabled}
@@ -2859,6 +3043,9 @@ function PracticeStageInner({
         onPlayOrStop={() =>
           session.isPlaying ? flow.handleStopRequest() : startPlaybackWithMic()
         }
+        onTogglePreview={() =>
+          session.isPreviewing ? session.stopPreview() : session.startPreview()
+        }
         onRestart={flow.handleRestart}
         onDisableLoop={() => {
           stopIfPlaying();
@@ -2875,6 +3062,7 @@ function PracticeStageInner({
           ctrl.setSpeedTrainer((prev) => ({ ...prev, enabled: false }));
         }}
         onClearMissedOverride={() => {
+          stopIfPlaying();
           ctrl.setMissedOverride(null);
           ctrl.setLoopStartBar(1);
           ctrl.setLoopEndBar(score.bars);
@@ -2892,7 +3080,6 @@ function PracticeStageInner({
           ctrl.setCountSyllablesOverride(next);
           updatePreferences({ showCountSyllables: next });
         }}
-        overrideGuideNotes={overrideGuideNotes}
         loopEnabled={ctrl.loopEnabled}
         metronomeSubdivision={ctrl.metronomeSubdivision}
         speedTrainer={ctrl.speedTrainer}
@@ -2902,7 +3089,7 @@ function PracticeStageInner({
         inputLane={session.inputLane}
         mode={ctrl.effectiveScore.mode}
         micActive={mic.micActive}
-        micLevel={mic.micLevel}
+        micLevelSource={mic.micLevelSource}
         micError={mic.micError}
         playAlongSelfCheck={ctrl.playAlongSelfCheck}
         onUpdateBpm={updateBpm}

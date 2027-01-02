@@ -1,8 +1,10 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import type * as React from "react";
 import { AppShell } from "@/components/AppShell";
+import { FluidRoot } from "@/components/fluid-root";
 import appCss from "@/styles/app.css?url";
 
-const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem("stickflow_state_v1");var t="light";if(raw){var p=JSON.parse(raw);if(p&&p.preferences&&(p.preferences.theme==="dark"||p.preferences.theme==="light")){t=p.preferences.theme;}}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme="light";}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem("stickflow_state_v1");var pref="system";if(raw){var p=JSON.parse(raw);if(p&&p.preferences&&(p.preferences.theme==="dark"||p.preferences.theme==="light"||p.preferences.theme==="system")){pref=p.preferences.theme;}}var resolved=pref==="system"?(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):pref;var r=document.documentElement;r.classList.toggle("dark",resolved==="dark");r.dataset.theme=resolved;r.style.colorScheme=resolved;}catch(e){var r=document.documentElement;var dark=window.matchMedia("(prefers-color-scheme: dark)").matches;r.classList.toggle("dark",dark);r.dataset.theme=dark?"dark":"light";r.style.colorScheme=dark?"dark":"light";}})();`;
 
 export const Route = createRootRoute({
   head: () => ({
@@ -25,7 +27,7 @@ export const Route = createRootRoute({
       },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Nunito:wght@500;600;700;800;900&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&display=swap",
       },
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/manifest.webmanifest" },
@@ -36,15 +38,22 @@ export const Route = createRootRoute({
 
 function RootDocument() {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning>
+    <html
+      lang="en"
+      className="font-sans antialiased"
+      style={{ "--fluid-accent": "light-dark(#009966, #00D492)" } as React.CSSProperties}
+      suppressHydrationWarning
+    >
       <head>
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
-        <AppShell>
-          <Outlet />
-        </AppShell>
+        <FluidRoot>
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        </FluidRoot>
         <Scripts />
       </body>
     </html>

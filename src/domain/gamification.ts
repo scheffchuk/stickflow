@@ -246,7 +246,7 @@ export function buildDailyPracticePlan(
     {
       id: "plan-curriculum",
       title: `Curriculum: ${nextLesson.title}`,
-      subtitle: `Unit ${nextLesson.unitNumber} · Target ${nextLesson.targetBpm} BPM (≥${nextLesson.minAccuracy}%)`,
+      subtitle: `Unit ${nextLesson.unitNumber}, target ${nextLesson.targetBpm} BPM (${nextLesson.minAccuracy}%)`,
       minutes: 3,
       route: "/curriculum",
       targetId: nextLesson.id,
@@ -255,7 +255,7 @@ export function buildDailyPracticePlan(
     {
       id: "plan-rudiment",
       title: `Rudiment: #${candidateRudiment.number} ${candidateRudiment.name}`,
-      subtitle: `${candidateRudiment.stickingSummary} · Push clean BPM`,
+      subtitle: `${candidateRudiment.stickingSummary.replaceAll(" | ", "  ")}`,
       minutes: 3,
       route: "/rudiments",
       targetId: candidateRudiment.id,

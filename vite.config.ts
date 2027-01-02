@@ -13,6 +13,6 @@ export default defineConfig({
   },
   plugins: [tanstackStart(), nitro(), viteReact(), tailwindcss()],
   ssr: {
-    noExternal: ["@convex-dev/better-auth", "@ui-sdk/react", "@ui-sdk/core"],
+    noExternal: ["@convex-dev/better-auth", "@base-ui/react", "motion"],
   },
 });

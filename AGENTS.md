@@ -7,7 +7,7 @@ Read [PRINCIPLES.md](./PRINCIPLES.md), [DESIGN.md](./DESIGN.md), and [SECURITY.m
 - `src/domain/**` — Pure, deterministic TypeScript domain logic (canonical `DrumScore` IR, 40 PAS rudiments, 8-level generators, `.mid`/MusicXML parsers, timing grader, curriculum hard-lock engine, gamification). Zero DOM/React/Node imports.
 - `src/audio/*.ts` — Browser-only Web Audio scheduler/samples, Web MIDI manager, microphone onset detector.
 - `src/storage/*.ts` — Local guest persistence and Convex merge bridge.
-- `src/components/ui/**` — Styled wrappers around `@ui-sdk/react` primitives.
+- `src/components/ui/**` — Fluid Functionalism Base UI primitives (`@base-ui/react`, `@fluid` registry in `components.json`) and small in-house helpers (`progress.tsx`, `instrument-pad.tsx`).
 - `convex/**` — Convex schema, Better Auth (`@convex-dev/better-auth`), and user-scoped queries/mutations.
 
 ## Verification & Quality Budgets
@@ -20,7 +20,7 @@ Read [PRINCIPLES.md](./PRINCIPLES.md), [DESIGN.md](./DESIGN.md), and [SECURITY.m
 
 1. Start dev server: `pnpm dev` and wait for `http://localhost:3000` to respond HTTP `200`.
 2. Open `http://localhost:3000` in `agent-browser` at desktop (`1280x800`) and mobile (`390x844`):
-   - **Home & Daily Plan (`/`):** Verify guest launch, theme toggle (`Dark Studio` <-> `Light Sheet-Music`), XP/streak HUD, and Daily Plan launch.
+   - **Home & Daily Plan (`/`):** Verify guest launch, theme toggle (`System` / `Light` / `Dark` + `D` shortcut), XP/streak HUD, and Daily Plan launch.
    - **Curriculum (`/curriculum`):** Verify Unit 1 Lesson 1 plays scrolling VexFlow notation with toggleable overlays, locked Unit 2+ blocks direct launch until earned, and Placement Test flow runs.
    - **Rudiments (`/rudiments`):** Verify all 40 PAS rudiments render with sticking, BPM medal ladder, and interactive practice stage.
    - **Drills (`/drills`):** Verify Sight-Reading (8 levels + missed bars), Dropout (SVG drift plot), Rhythm Parrot (snare + kit), and Polyrhythm (snare + kit).

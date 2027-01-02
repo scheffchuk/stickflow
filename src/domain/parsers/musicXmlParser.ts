@@ -181,7 +181,7 @@ export function parseMusicXmlString(xmlText: string, fileName = "Imported MusicX
   return {
     id: `imported-mxml-${Date.now()}`,
     title: titleFromDoc || "Imported MusicXML",
-    subtitle: `MusicXML Import · ${timeSignature.beats}/${timeSignature.beatValue} · ${barIndex} bars`,
+    subtitle: `MusicXML, ${timeSignature.beats}/${timeSignature.beatValue}, ${barIndex} bars`,
     mode: isKit ? "kit" : "snare",
     timeSignature,
     bars: Math.max(1, barIndex),

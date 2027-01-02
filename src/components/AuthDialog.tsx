@@ -1,13 +1,55 @@
-import { Cloud, Mail, ShieldCheck } from "lucide-react";
+import { Mail } from "lucide-react";
 import { useState } from "react";
-import { StudioButton, StudioDialog } from "@/components/ui/primitives";
+import { Banner, BannerDescription } from "@/components/ui/banner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { authClient, isConvexConfigured } from "@/lib/auth";
 import { syncGuestAndPullCloud } from "@/lib/convexSync";
+import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
+import { typeClass } from "@/lib/type-scale";
+import { cn } from "@/lib/utils";
 import { useStickFlowStore } from "@/storage/progressStore";
 
 interface SignedInUser {
   name?: string | null;
   email?: string | null;
+}
+
+function GoogleLogo({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29A11.99 11.99 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.98-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"
+      />
+    </svg>
+  );
 }
 
 function SignedInAccountView({
@@ -21,19 +63,25 @@ function SignedInAccountView({
   busy: boolean;
   onSignOut: () => void;
 }) {
+  const shape = useShape();
   return (
-    <div className="space-y-4">
-      <div className="sf-card-subtle p-4 space-y-1">
-        <div className="text-sm font-extrabold text-[var(--sf-text)]">
+    <div className="flex flex-col gap-4">
+      <div className={cn("flex flex-col gap-1 bg-hover p-4", shape.container)}>
+        <div
+          className={cn(typeClass("subtitle"), "text-foreground")}
+          style={{ fontVariationSettings: fontWeights.semibold }}
+        >
           {user.name || fallbackName}
         </div>
         {user.email ? (
-          <div className="text-xs font-mono text-[var(--sf-muted)]">{user.email}</div>
+          <div className={cn(typeClass("caption"), "text-muted-foreground")}>
+            {user.email}
+          </div>
         ) : null}
       </div>
-      <StudioButton variant="secondary" className="w-full" disabled={busy} onClick={onSignOut}>
-        Sign Out
-      </StudioButton>
+      <Button variant="secondary" className="w-full" loading={busy} onClick={onSignOut}>
+        Sign out
+      </Button>
     </div>
   );
 }
@@ -62,9 +110,7 @@ function EmailAuthForm({
     e.preventDefault();
     onStatus(null);
     if (!cloudReady) {
-      onStatus(
-        "Cloud sync is currently offline in this environment. Your local progress is safe and will merge automatically once cloud sync is enabled.",
-      );
+      onStatus("Cloud sync is unavailable right now. Your progress remains saved on this device.");
       return;
     }
     onBusyChange(true);
@@ -84,48 +130,58 @@ function EmailAuthForm({
   };
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-      {mode === "signup" ? (
-        <input
-          type="text"
-          required
-          aria-label="Display Name"
-          placeholder="Display Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2.5 text-sm text-[var(--sf-text)]"
-        />
-      ) : null}
-      <input
-        type="email"
-        required
-        aria-label="Email address"
-        placeholder="Email address"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        className="w-full rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2.5 text-sm text-[var(--sf-text)]"
-      />
-      <input
-        type="password"
-        required
-        minLength={8}
-        aria-label="Password"
-        placeholder="Password (min 8 characters)"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        className="w-full rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3.5 py-2.5 text-sm text-[var(--sf-text)]"
-      />
+    <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
+      <FieldGroup>
+        {mode === "signup" ? (
+          <Field>
+            <FieldLabel htmlFor="auth-display-name">Display name</FieldLabel>
+            <Input
+              id="auth-display-name"
+              type="text"
+              required
+              autoComplete="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+        ) : null}
+        <Field>
+          <FieldLabel htmlFor="auth-email">Email</FieldLabel>
+          <Input
+            id="auth-email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="auth-password">Password</FieldLabel>
+          <Input
+            id="auth-password"
+            type="password"
+            required
+            minLength={8}
+            autoComplete={mode === "signup" ? "new-password" : "current-password"}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </Field>
+      </FieldGroup>
+
       <div className="flex items-center justify-between gap-2 pt-1">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="compact"
           onClick={() => setMode((m) => (m === "signin" ? "signup" : "signin"))}
-          className="text-xs font-bold text-[var(--sf-accent-text)] hover:underline cursor-pointer"
         >
-          {mode === "signin" ? "Create an account" : "Already have an account?"}
-        </button>
-        <StudioButton type="submit" variant="primary" size="sm" disabled={busy}>
-          {mode === "signin" ? "Sign In" : "Create Account"}
-        </StudioButton>
+          {mode === "signin" ? "Create account" : "Sign in instead"}
+        </Button>
+        <Button type="submit" variant="primary" size="compact" loading={busy}>
+          {mode === "signin" ? "Sign in" : "Create account"}
+        </Button>
       </div>
     </form>
   );
@@ -152,7 +208,7 @@ export function AuthDialog({
     setStatusMsg(null);
     if (!cloudReady) {
       setStatusMsg(
-        "Cloud sync is currently offline in this environment. Your practice progress, streaks, and custom grooves are safely stored on this device.",
+        "Cloud sync is unavailable right now. Your progress remains saved on this device.",
       );
       return;
     }
@@ -180,89 +236,65 @@ export function AuthDialog({
     }
   };
 
-  const dialogTitle = signedInUser ? "Account & Cloud Sync" : "Save your progress across devices";
-  const dialogDescription = signedInUser
-    ? `Signed in as ${signedInUser.name || signedInUser.email || "Drummer"}. Your streaks, medals, and grooves stay backed up.`
-    : "Practice freely as a guest, or sign in to back up your streaks, BPM medals, and saved grooves.";
-
   return (
-    <StudioDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={dialogTitle}
-      description={dialogDescription}
-    >
-      {signedInUser ? (
-        <SignedInAccountView
-          user={signedInUser}
-          fallbackName={store.preferences.displayName}
-          busy={busy}
-          onSignOut={() => void handleSignOut()}
-        />
-      ) : (
-        <div className="space-y-4">
-          <StudioButton
-            variant="primary"
-            size="lg"
-            className="w-full"
-            disabled={busy}
-            onClick={() => void handleGoogleSignIn()}
-          >
-            <Cloud className="h-4 w-4" />
-            Continue with Google
-          </StudioButton>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="sm" className="max-h-[88dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{signedInUser ? "Account" : "Sign in"}</DialogTitle>
+        </DialogHeader>
 
-          <div className="flex items-center gap-2 text-xs text-[var(--sf-muted)]">
-            <div className="h-px flex-1 bg-[var(--sf-border)]" />
-            <span>or</span>
-            <div className="h-px flex-1 bg-[var(--sf-border)]" />
-          </div>
-
-          {showEmailForm ? (
-            <EmailAuthForm
-              defaultName={store.preferences.displayName}
-              busy={busy}
-              cloudReady={cloudReady}
-              onBusyChange={setBusy}
-              onStatus={setStatusMsg}
-              onSuccess={() => {
-                onAuthChange?.();
-                setStatusMsg("Signed in and synced your progress.");
-                onOpenChange(false);
-              }}
-            />
-          ) : (
-            <StudioButton
-              variant="secondary"
+        {signedInUser ? (
+          <SignedInAccountView
+            user={signedInUser}
+            fallbackName={store.preferences.displayName}
+            busy={busy}
+            onSignOut={() => void handleSignOut()}
+          />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <Button
+              variant="primary"
               className="w-full"
-              onClick={() => setShowEmailForm(true)}
+              loading={busy}
+              onClick={() => void handleGoogleSignIn()}
             >
-              <Mail className="h-4 w-4" />
-              Sign in with Email
-            </StudioButton>
-          )}
+              <span className="inline-flex items-center gap-2">
+                <GoogleLogo size={16} />
+                Continue with Google
+              </span>
+            </Button>
 
-          <div className="sf-card-subtle p-3.5 text-xs text-[var(--sf-muted)] flex items-start gap-2.5">
-            <ShieldCheck
-              className="h-4 w-4 shrink-0 mt-0.5"
-              style={{ color: "var(--sf-perfect)" }}
-            />
-            <span>
-              Your local progress ({store.progress.xp} XP, {store.progress.streak.currentStreak}
-              -day streak) merges automatically when you sign in.
-            </span>
+            {showEmailForm ? (
+              <EmailAuthForm
+                defaultName={store.preferences.displayName}
+                busy={busy}
+                cloudReady={cloudReady}
+                onBusyChange={setBusy}
+                onStatus={setStatusMsg}
+                onSuccess={() => {
+                  onAuthChange?.();
+                  onOpenChange(false);
+                }}
+              />
+            ) : (
+              <Button
+                variant="secondary"
+                className="w-full"
+                leadingIcon={Mail}
+                onClick={() => setShowEmailForm(true)}
+              >
+                Continue with email
+              </Button>
+            )}
+
+            {statusMsg ? (
+              <Banner status="warning" contrast="high" size="compact">
+                <BannerDescription>{statusMsg}</BannerDescription>
+              </Banner>
+            ) : null}
           </div>
-
-          {statusMsg ? (
-            <p
-              className="text-xs font-semibold rounded-xl p-3"
-              style={{ backgroundColor: "var(--sf-late-soft)", color: "var(--sf-text)" }}
-            >
-              {statusMsg}
-            </p>
-          ) : null}
-        </div>
-      )}
-    </StudioDialog>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

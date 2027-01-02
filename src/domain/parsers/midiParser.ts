@@ -230,7 +230,7 @@ export function parseMidiDrumBuffer(buffer: ArrayBuffer, fileName = "Imported MI
   return {
     id: `imported-midi-${Date.now()}`,
     title: cleanTitle || "Imported MIDI Groove",
-    subtitle: `MIDI Import · ${timeSignature.beats}/${timeSignature.beatValue} · ${bars} bars`,
+    subtitle: `MIDI, ${timeSignature.beats}/${timeSignature.beatValue}, ${bars} bars`,
     mode: isKit ? "kit" : "snare",
     timeSignature,
     bars,

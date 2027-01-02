@@ -365,8 +365,8 @@ export function generateSightReadingScore(options: SightReadingOptions): DrumSco
   notes.sort((a, b) => a.beat - b.beat);
   return {
     id: `sightreading-${options.mode}-l${options.level}-${options.timeSignature.beats}x${options.timeSignature.beatValue}-${options.bars}b-${includeRests ? "r" : "nr"}-s${options.seed}`,
-    title: `${options.mode === "kit" ? "Kit Groove" : "Rhythm"} Sight-Reading · Level ${options.level}`,
-    subtitle: `${options.timeSignature.beats}/${options.timeSignature.beatValue} · ${options.bars} bars`,
+    title: `${options.mode === "kit" ? "Drum kit" : "Snare"} sight-reading (Level ${options.level})`,
+    subtitle: `${options.timeSignature.beats}/${options.timeSignature.beatValue}, ${options.bars} bars`,
     mode: options.mode,
     timeSignature: options.timeSignature,
     bars: options.bars,
@@ -458,8 +458,8 @@ export function buildPolyrhythmScore(options: {
   const stageMeta = POLYRHYTHM_STAGES[options.stage - 1];
   return {
     id: `poly-${options.ratio}-${options.mode}-s${options.stage}-${effectiveLead}`,
-    title: `Polyrhythm ${options.ratio} · Stage ${options.stage}: ${stageMeta?.title ?? ""}`,
-    subtitle: `${options.mode === "kit" ? "Kit Independence (Ride vs. Kick/Snare)" : `Hands (${effectiveLead} pulse vs. ${otherHand} counter)`}`,
+    title: `Polyrhythm ${options.ratio} (Stage ${options.stage}: ${stageMeta?.title ?? ""})`,
+    subtitle: `${options.mode === "kit" ? "Drum kit (Ride vs. Kick and Snare)" : `Snare (${effectiveLead} pulse, ${otherHand} counter)`}`,
     mode: options.mode,
     timeSignature: { beats: pulse, beatValue: 4 },
     bars,
@@ -491,8 +491,8 @@ export function buildParrotScore(options: {
   return {
     ...base,
     id: `parrot-${options.mode}-l${options.level}-${bars}b-s${options.seed}`,
-    title: `Rhythm Parrot (${options.mode === "kit" ? "Kit Groove" : "Snare"}) · Level ${options.level}`,
-    subtitle: "Listen first, then echo back by ear",
+    title: `Rhythm Parrot (${options.mode === "kit" ? "Drum kit" : "Snare"}, Level ${options.level})`,
+    subtitle: "Listen first, then play it back by ear",
     tags: ["parrot", options.mode, `level-${options.level}`],
   };
 }
@@ -529,8 +529,8 @@ export function buildDailyChallengeScore(dateKey: string): DrumScore {
   return {
     ...generated,
     id: `daily-${dateKey}`,
-    title: `Daily Challenge · ${dateKey}`,
-    subtitle: `${spec.mode === "kit" ? "Full Kit Groove" : "Snare Sight-Reading"} · Level ${spec.level} · ${spec.bpm} BPM`,
+    title: `Daily Challenge (${dateKey})`,
+    subtitle: `${spec.mode === "kit" ? "Drum kit" : "Snare"}, Level ${spec.level}`,
     tags: ["daily", spec.mode],
   };
 }

@@ -4,6 +4,11 @@ import {
   getMidiInputManager,
   type MidiHandMap,
 } from "@/audio/midiInput";
+import type {
+  DailySessionPinnedTargets,
+  DailySessionPreset,
+  DailySessionRecord,
+} from "@/domain/dailySession";
 import {
   calculateTakeXp,
   recordPracticeMinutes,
@@ -171,6 +176,7 @@ export function hydrateLocalStore(): LocalStoreState {
           ...base.progress,
           ...parsed.progress,
           routineProgress: parsed.progress?.routineProgress ?? {},
+          dailySession: parsed.progress?.dailySession,
           streak: {
             ...base.progress.streak,
             ...parsed.progress?.streak,
@@ -438,6 +444,130 @@ export function recordRoutineStepCompletion(options: {
   });
 
   return { routineCompleted: justCompletedRoutine };
+}
+
+export function setTodaySessionPreset(
+  presetMinutes: DailySessionPreset,
+  requiredStepIds: readonly string[],
+  dateKey = todayYmd(),
+): void {
+  const curr = hydrateLocalStore();
+  const prev = curr.progress;
+  const existing = prev.dailySession;
+  const sameDay = existing?.dateKey === dateKey;
+  const completedStepIds = sameDay ? [...existing.completedStepIds] : [];
+  const completedStepSet = new Set(completedStepIds);
+  const completedSteps = sameDay ? { ...existing.completedSteps } : {};
+  const pinnedTargets = sameDay ? { ...existing.pinnedTargets } : undefined;
+  const allDone =
+    requiredStepIds.length > 0 &&
+    requiredStepIds.every((id) => completedStepSet.has(id));
+
+  const nextRecord: DailySessionRecord = {
+    dateKey,
+    presetMinutes,
+    completedStepIds,
+    completedSteps,
+    pinnedTargets,
+    sessionXpEarned: sameDay ? existing.sessionXpEarned : 0,
+    completedAtDate: allDone ? dateKey : null,
+  };
+
+  const nextStreak = allDone
+    ? recordPracticeMinutes(prev.streak, 0, dateKey, { qualifyStreak: true })
+    : prev.streak;
+
+  persist({
+    ...curr,
+    progress: {
+      ...prev,
+      streak: nextStreak,
+      dailySession: nextRecord,
+    },
+  });
+}
+
+export function recordDailySessionStepCompletion(options: {
+  dateKey?: string;
+  presetMinutes: DailySessionPreset;
+  stepId: string;
+  stepTitle: string;
+  stepSubtitle: string;
+  requiredStepIds: readonly string[];
+  pinnedTargets?: DailySessionPinnedTargets;
+  durationMinutes: number;
+  bonusXp: number;
+  creditedTakeXp?: number;
+  addMinutesToStreak: boolean;
+}): { sessionJustCompleted: boolean; xpGained: number } {
+  const curr = hydrateLocalStore();
+  const prev = curr.progress;
+  const dateKey = options.dateKey ?? todayYmd();
+  const existing = prev.dailySession;
+  const sameDay = existing?.dateKey === dateKey;
+  const prevStepIds = sameDay ? existing.completedStepIds : [];
+  const prevCompletedAt = sameDay ? existing.completedAtDate : null;
+  const alreadyCompletedStep = prevStepIds.includes(options.stepId);
+  const nextStepIds = alreadyCompletedStep
+    ? [...prevStepIds]
+    : [...prevStepIds, options.stepId];
+  const nextStepSet = new Set(nextStepIds);
+  const nextStepsMap = {
+    ...(sameDay ? existing.completedSteps : {}),
+    ...(alreadyCompletedStep
+      ? {}
+      : {
+          [options.stepId]: {
+            title: options.stepTitle,
+            subtitle: options.stepSubtitle,
+          },
+        }),
+  };
+  const nextPinnedTargets: DailySessionPinnedTargets = {
+    ...(sameDay ? existing.pinnedTargets : {}),
+    ...options.pinnedTargets,
+  };
+
+  const allDone =
+    options.requiredStepIds.length > 0 &&
+    options.requiredStepIds.every((id) => nextStepSet.has(id));
+  const sessionJustCompleted = allDone && prevCompletedAt !== dateKey;
+  const stepXp = alreadyCompletedStep ? 0 : options.bonusXp;
+  const completionXp = sessionJustCompleted ? 40 : 0;
+  const xpGained = stepXp + completionXp;
+  const minutesAdded = options.addMinutesToStreak
+    ? Math.max(0.5, options.durationMinutes)
+    : 0;
+
+  const nextStreak =
+    minutesAdded > 0 || sessionJustCompleted
+      ? recordPracticeMinutes(prev.streak, minutesAdded, dateKey, {
+          qualifyStreak: sessionJustCompleted,
+        })
+      : prev.streak;
+
+  const nextRecord: DailySessionRecord = {
+    dateKey,
+    presetMinutes: options.presetMinutes,
+    completedStepIds: nextStepIds,
+    completedSteps: nextStepsMap,
+    pinnedTargets: nextPinnedTargets,
+    sessionXpEarned:
+      (sameDay ? existing.sessionXpEarned : 0) + xpGained + (options.creditedTakeXp ?? 0),
+    completedAtDate: allDone ? dateKey : null,
+  };
+
+  persist({
+    ...curr,
+    progress: {
+      ...prev,
+      xp: prev.xp + xpGained,
+      streak: nextStreak,
+      dailySession: nextRecord,
+    },
+  });
+
+  return { sessionJustCompleted, xpGained };
 }
 
 export function saveLocalCustomScore(

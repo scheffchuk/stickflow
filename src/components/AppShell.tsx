@@ -43,6 +43,7 @@ import { hydrateLocalStore, useStickFlowStore } from "@/storage/progressStore";
 interface NavItemDef {
   to: "/" | "/routines" | "/daily" | "/curriculum" | "/rudiments" | "/drills" | "/library";
   label: string;
+  mobileLabel?: string;
   icon: typeof Home;
   group: "practice" | "library";
 }
@@ -53,12 +54,12 @@ interface SignedInUser {
 }
 
 const NAV_ITEMS: readonly NavItemDef[] = [
-  { to: "/", label: "Home", icon: Home, group: "practice" },
-  { to: "/routines", label: "Routines", icon: ListChecks, group: "practice" },
-  { to: "/daily", label: "Daily", icon: CalendarDays, group: "practice" },
+  { to: "/", label: "Today", icon: Home, group: "practice" },
+  { to: "/daily", label: "Daily Challenge", mobileLabel: "Daily", icon: CalendarDays, group: "practice" },
   { to: "/curriculum", label: "Curriculum", icon: BookOpen, group: "library" },
   { to: "/rudiments", label: "Rudiments", icon: Drum, group: "library" },
   { to: "/drills", label: "Drills", icon: Sliders, group: "library" },
+  { to: "/routines", label: "Routines", icon: ListChecks, group: "library" },
   { to: "/library", label: "Groove Studio", icon: LayoutGrid, group: "library" },
 ];
 
@@ -66,10 +67,10 @@ const PRACTICE_ITEMS = NAV_ITEMS.filter((i) => i.group === "practice");
 const LIBRARY_ITEMS = NAV_ITEMS.filter((i) => i.group === "library");
 const MOBILE_TABS = [
   NAV_ITEMS[0]!,
-  NAV_ITEMS[1]!,
+  NAV_ITEMS[2]!,
   NAV_ITEMS[3]!,
   NAV_ITEMS[4]!,
-  NAV_ITEMS[5]!,
+  NAV_ITEMS[1]!,
 ] as const;
 
 function isNavActive(to: NavItemDef["to"], pathname: string): boolean {
@@ -77,9 +78,9 @@ function isNavActive(to: NavItemDef["to"], pathname: string): boolean {
 }
 
 function getRouteLabel(pathname: string): string {
-  if (pathname === "/") return "Home";
+  if (pathname === "/") return "Today";
   if (pathname.startsWith("/routines")) return "Routines";
-  if (pathname.startsWith("/daily")) return "Daily";
+  if (pathname.startsWith("/daily")) return "Daily Challenge";
   if (pathname.startsWith("/curriculum")) return "Curriculum";
   if (pathname.startsWith("/rudiments")) return "Rudiments";
   if (pathname.startsWith("/drills")) return "Drills";
@@ -294,7 +295,7 @@ function MobileTabBar({ pathname }: { pathname: string }) {
             )}
           >
             <Icon size={16} strokeWidth={1.5} />
-            <span className="truncate">{item.label}</span>
+            <span className="truncate">{item.mobileLabel ?? item.label}</span>
           </Link>
         );
       })}

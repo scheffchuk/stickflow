@@ -1,4 +1,5 @@
 import type { LessonProgressRecord, UnlockState } from "./curriculum";
+import type { DailySessionRecord } from "./dailySession";
 import type { PerformanceResult, TakeGrade } from "./grader";
 import type { RoutineProgressRecord } from "./routines";
 import { PAS_40_RUDIMENTS } from "./rudiments";
@@ -85,6 +86,7 @@ export function recordPracticeMinutes(
   streak: StreakState,
   minutesAdded: number,
   todayYmd: string,
+  options?: { qualifyStreak?: boolean },
 ): StreakState {
   const activeDay = streak.todayDate ?? streak.lastPracticeDate;
   const sameDay = activeDay === todayYmd;
@@ -92,7 +94,8 @@ export function recordPracticeMinutes(
   const nextTodayMinutes = Number((prevTodayMinutes + minutesAdded).toFixed(2));
   const alreadyHitGoalToday = streak.lastPracticeDate === todayYmd;
   const justHitGoal =
-    !alreadyHitGoalToday && nextTodayMinutes >= streak.dailyGoalMinutes;
+    !alreadyHitGoalToday &&
+    (nextTodayMinutes >= streak.dailyGoalMinutes || Boolean(options?.qualifyStreak));
 
   if (!justHitGoal) {
     return {
@@ -149,6 +152,7 @@ export interface UserProgressSnapshot {
   lessonProgress: Record<string, LessonProgressRecord>;
   rudimentProgress: Record<string, Partial<Record<InputLane, RudimentLaneStats>>>;
   routineProgress?: Record<string, RoutineProgressRecord>;
+  dailySession?: DailySessionRecord;
   completedDailyDates: string[];
   dropoutBestBars: number;
   parrotClears: number;
@@ -224,71 +228,5 @@ export function evaluateBadges(
     { id: "routine-first", title: "Routine Builder", description: "Complete a full guided practice routine.", category: "consistency", earned: totalRoutineCompletions >= 1 },
     { id: "routine-foundations", title: "Solid Foundation", description: "Complete the Beginner Hand Foundations routine.", category: "consistency", earned: foundationsCompleted },
     { id: "creator", title: "Beat Maker", description: "Create a custom groove or import MIDI/MusicXML.", category: "creativity", earned: snapshot.customPatternsCreated + snapshot.importedScoresCount >= 1 },
-  ];
-}
-
-export interface DailyPlanItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  minutes: number;
-  route: "/curriculum" | "/rudiments" | "/drills" | "/daily";
-  targetId?: string;
-  done: boolean;
-}
-
-export function buildDailyPracticePlan(
-  snapshot: UserProgressSnapshot,
-  unlocks: UnlockState,
-  todayYmd: string,
-): DailyPlanItem[] {
-  const nextLesson = unlocks.nextRecommendedLesson;
-  const candidateRudiment =
-    PAS_40_RUDIMENTS.find(
-      (r) =>
-        r.tier <= unlocks.maxRudimentTier &&
-        Object.keys(snapshot.rudimentProgress[r.id] ?? {}).length === 0,
-    ) ?? PAS_40_RUDIMENTS[0]!;
-
-  const dailyDone = snapshot.completedDailyDates.includes(todayYmd);
-
-  return [
-    {
-      id: "plan-curriculum",
-      title: `Curriculum: ${nextLesson.title}`,
-      subtitle: `Unit ${nextLesson.unitNumber}, target ${nextLesson.targetBpm} BPM (${nextLesson.minAccuracy}%)`,
-      minutes: 3,
-      route: "/curriculum",
-      targetId: nextLesson.id,
-      done: unlocks.masteredLessonIds.has(nextLesson.id),
-    },
-    {
-      id: "plan-rudiment",
-      title: `Rudiment: #${candidateRudiment.number} ${candidateRudiment.name}`,
-      subtitle: `${candidateRudiment.stickingSummary.replaceAll(" | ", "  ")}`,
-      minutes: 3,
-      route: "/rudiments",
-      targetId: candidateRudiment.id,
-      done: Object.values(snapshot.rudimentProgress[candidateRudiment.id] ?? {}).some(
-        (l) => (l?.attempts ?? 0) > 0,
-      ),
-    },
-    {
-      id: "plan-clock",
-      title: "Internal Clock: Dropout Drill",
-      subtitle: `Hold steady time across ${Math.min(4, unlocks.maxDropoutBars)} silent bars`,
-      minutes: 2,
-      route: "/drills",
-      targetId: "dropout",
-      done: snapshot.dropoutBestBars >= 2,
-    },
-    {
-      id: "plan-daily",
-      title: `Daily Challenge (${todayYmd})`,
-      subtitle: "8-bar scored reading & optional leaderboard",
-      minutes: 2,
-      route: "/daily",
-      done: dailyDone,
-    },
   ];
 }

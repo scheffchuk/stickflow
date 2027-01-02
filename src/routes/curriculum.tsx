@@ -1,5 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Check, ChevronRight, Lock, Play, ShieldCheck } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  ChevronRight,
+  ExternalLink,
+  Lock,
+  Play,
+  ShieldCheck,
+} from "lucide-react";
 import { useState } from "react";
 import { PageContainer, PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -22,14 +30,17 @@ import { ProgressBar } from "@/components/ui/progress";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   ALL_CURRICULUM_LESSONS,
+  CURRICULUM_PRACTICE_SYSTEM,
   CURRICULUM_UNITS,
   evaluateUnlocks,
+  getYouTubeUrl,
   PLACEMENT_TEST_STAGES,
   type CurriculumUnit,
   type LessonProgressRecord,
   type UnlockState,
 } from "@/domain/curriculum";
 import { fontWeights } from "@/lib/font-weight";
+import { useShape } from "@/lib/shape-context";
 import { typeClass } from "@/lib/type-scale";
 import { cn } from "@/lib/utils";
 import { useStickFlowStore } from "@/storage/progressStore";
@@ -45,14 +56,181 @@ export const Route = createFileRoute("/curriculum")({
   component: CurriculumPage,
 });
 
+function UnitGuideDialog({
+  unit,
+  onClose,
+}: {
+  unit: CurriculumUnit | null;
+  onClose: () => void;
+}) {
+  const shape = useShape();
+  return (
+    <Dialog open={unit !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
+      <DialogContent size="lg" className="max-h-[85dvh] overflow-y-auto">
+        {unit ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                Unit {unit.unitNumber}: {unit.title}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-2">
+                <span
+                  className={cn(typeClass("caption"), "text-muted-foreground")}
+                  style={{ fontVariationSettings: fontWeights.semibold }}
+                >
+                  Core principles
+                </span>
+                <ul className="flex flex-col gap-1.5 pl-4 list-disc">
+                  {unit.corePrinciples.map((p) => (
+                    <li key={p} className={cn(typeClass("body"), "text-foreground")}>
+                      {p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="flex flex-col gap-2.5 border-t border-border/60 pt-4">
+                <span
+                  className={cn(typeClass("caption"), "text-muted-foreground")}
+                  style={{ fontVariationSettings: fontWeights.semibold }}
+                >
+                  Common mistakes and fixes
+                </span>
+                <div className="flex flex-col gap-2">
+                  {unit.commonMistakes.map((m) => (
+                    <div key={m.mistake} className={cn("bg-hover p-3", shape.bg)}>
+                      <p
+                        className={cn(typeClass("caption"), "text-foreground")}
+                        style={{ fontVariationSettings: fontWeights.semibold }}
+                      >
+                        {m.mistake}
+                      </p>
+                      <p className={cn(typeClass("caption"), "mt-1 text-muted-foreground")}>
+                        {m.fix}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
+                <span
+                  className={cn(typeClass("caption"), "text-muted-foreground")}
+                  style={{ fontVariationSettings: fontWeights.semibold }}
+                >
+                  Source lessons
+                </span>
+                <CardGroup orientation="inline" border="outlined">
+                  {unit.sourceVideos.map((vid) => (
+                    <Card
+                      key={vid.videoId}
+                      label={`Watch ${vid.title} on YouTube`}
+                      onClick={() =>
+                        window.open(getYouTubeUrl(vid), "_blank", "noopener,noreferrer")
+                      }
+                    >
+                      <CardHeader>
+                        <CardTitle>{vid.title}</CardTitle>
+                      </CardHeader>
+                      <CardFooter>
+                        <ExternalLink size={14} strokeWidth={1.5} className="shrink-0 text-muted-foreground" />
+                      </CardFooter>
+                    </Card>
+                  ))}
+                </CardGroup>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChannelPrinciplesDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const shape = useShape();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="lg" className="max-h-[85dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{CURRICULUM_PRACTICE_SYSTEM.title}</DialogTitle>
+        </DialogHeader>
+        <div className="flex flex-col gap-5">
+          <p className={cn(typeClass("body"), "text-muted-foreground")}>
+            {CURRICULUM_PRACTICE_SYSTEM.subtitle}
+          </p>
+          <div className="flex flex-col gap-2">
+            <span
+              className={cn(typeClass("caption"), "text-muted-foreground")}
+              style={{ fontVariationSettings: fontWeights.semibold }}
+            >
+              Core practice principles
+            </span>
+            <ul className="flex flex-col gap-2 pl-4 list-disc">
+              {CURRICULUM_PRACTICE_SYSTEM.principles.map((p) => (
+                <li key={p} className={cn(typeClass("body"), "text-foreground")}>
+                  {p}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
+            <span
+              className={cn(typeClass("caption"), "text-muted-foreground")}
+              style={{ fontVariationSettings: fontWeights.semibold }}
+            >
+              Self-taught mistake diagnostics
+            </span>
+            <div className="flex flex-col gap-2">
+              {CURRICULUM_PRACTICE_SYSTEM.diagnostics.map((d) => (
+                <div key={d.mistake} className={cn("bg-hover p-3", shape.bg)}>
+                  <p
+                    className={cn(typeClass("caption"), "text-foreground")}
+                    style={{ fontVariationSettings: fontWeights.semibold }}
+                  >
+                    {d.mistake}
+                  </p>
+                  <p className={cn(typeClass("caption"), "mt-1 text-muted-foreground")}>
+                    {d.fix}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-end border-t border-border/60 pt-3">
+            <Button
+              variant="secondary"
+              size="compact"
+              render={<Link to="/routines" />}
+              nativeButton={false}
+            >
+              Open timed routines
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function UnitSection({
   unit,
   unlocks,
   lessonProgress,
+  onOpenUnitGuide,
 }: {
   unit: CurriculumUnit;
   unlocks: UnlockState;
   lessonProgress: Record<string, LessonProgressRecord>;
+  onOpenUnitGuide: () => void;
 }) {
   const navigate = useNavigate();
   const unitComplete = unlocks.completedUnitNumbers.has(unit.unitNumber);
@@ -73,19 +251,24 @@ function UnitSection({
             </Badge>
           ) : null}
         </div>
-        <Tooltip content={unit.unlocksSummary} side="top">
-          <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-            {unit.lessons.filter((l) => unlocks.masteredLessonIds.has(l.id)).length} of{" "}
-            {unit.lessons.length} mastered
-          </span>
-        </Tooltip>
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="compact" leadingIcon={BookOpen} onClick={onOpenUnitGuide}>
+            Unit guide
+          </Button>
+          <Tooltip content={unit.unlocksSummary} side="top">
+            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+              {unit.lessons.filter((l) => unlocks.masteredLessonIds.has(l.id)).length} of{" "}
+              {unit.lessons.length} mastered
+            </span>
+          </Tooltip>
+        </div>
       </div>
 
       <CardGroup
-        columns={3}
+        columns={2}
         separated
         border="outlined"
-        className="!grid-cols-1 md:!grid-cols-3"
+        className="!grid-cols-1 md:!grid-cols-2"
       >
         {unit.lessons.map((lesson) => {
           const unlocked = unlocks.unlockedLessonIds.has(lesson.id);
@@ -93,18 +276,23 @@ function UnitSection({
           const isRecommended = unlocks.nextRecommendedLesson.id === lesson.id;
           const record = lessonProgress[lesson.id];
 
+          const launchLesson = () =>
+            void navigate({
+              to: "/play",
+              search: {
+                kind: "lesson",
+                id: lesson.id,
+                returnTo: "/curriculum",
+              },
+            });
+
           if (unlocked) {
             return (
               <Card
                 key={lesson.id}
                 selected={isRecommended}
                 label={`Start lesson ${lesson.unitNumber}.${lesson.lessonNumber} ${lesson.title}`}
-                onClick={() =>
-                  void navigate({
-                    to: "/play",
-                    search: { kind: "lesson", id: lesson.id, returnTo: "/curriculum" },
-                  })
-                }
+                onClick={launchLesson}
                 className="justify-between"
               >
                 <CardHeader>
@@ -125,6 +313,7 @@ function UnitSection({
                     ) : null}
                   </div>
                   <CardTitle>{lesson.title}</CardTitle>
+                  <CardDescription>{lesson.summary}</CardDescription>
                 </CardHeader>
 
                 <CardFooter className="justify-between">
@@ -154,12 +343,7 @@ function UnitSection({
             <Card
               key={lesson.id}
               label={`${lesson.title} requires ${reqLabel}`}
-              onClick={() =>
-                void navigate({
-                  to: "/play",
-                  search: { kind: "lesson", id: lesson.id, returnTo: "/curriculum" },
-                })
-              }
+              onClick={launchLesson}
               className="justify-between"
             >
               <CardHeader>
@@ -245,11 +429,16 @@ function CurriculumPage() {
   const search = Route.useSearch();
   const store = useStickFlowStore();
   const navigate = useNavigate();
-  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
-  const [placementOpen, setPlacementOpen] = useState(false);
 
+  const [placementOpen, setPlacementOpen] = useState(false);
+  const [principlesOpen, setPrinciplesOpen] = useState(false);
+  const [guideUnit, setGuideUnit] = useState<CurriculumUnit | null>(null);
+
+  const unlocks = evaluateUnlocks(store.progress.lessonProgress, store.progress.placementLevel);
   const totalLessons = ALL_CURRICULUM_LESSONS.length;
-  const masteredCount = unlocks.masteredLessonIds.size;
+  const masteredCount = ALL_CURRICULUM_LESSONS.filter((l) =>
+    unlocks.masteredLessonIds.has(l.id),
+  ).length;
   const pct = Math.round((masteredCount / Math.max(1, totalLessons)) * 100);
 
   const highestUnlockedUnitIndex = CURRICULUM_UNITS.reduce(
@@ -270,6 +459,13 @@ function CurriculumPage() {
         title="Curriculum"
         actions={
           <>
+            <Button
+              variant="secondary"
+              leadingIcon={BookOpen}
+              onClick={() => setPrinciplesOpen(true)}
+            >
+              Practice system
+            </Button>
             <Tooltip
               content="Pass a scored passage at 85% accuracy to unlock later units."
               side="bottom"
@@ -304,12 +500,12 @@ function CurriculumPage() {
       />
 
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={cn(typeClass("body"), "tabular-nums text-foreground")}>
             {masteredCount} of {totalLessons} lessons mastered
           </span>
-          <span className={cn(typeClass("caption"), "tabular-nums text-muted-foreground")}>
-            {pct}%
+          <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+            Dimitri Fantini Method · Synthesized from 96 lessons on @DimitriFantini · {pct}%
           </span>
         </div>
         <ProgressBar value={pct} max={100} label="Curriculum mastery progress" />
@@ -322,6 +518,7 @@ function CurriculumPage() {
             unit={unit}
             unlocks={unlocks}
             lessonProgress={store.progress.lessonProgress}
+            onOpenUnitGuide={() => setGuideUnit(unit)}
           />
         ))}
       </div>
@@ -330,7 +527,12 @@ function CurriculumPage() {
         <div>
           <Button
             variant="secondary"
-            onClick={() => void navigate({ to: "/curriculum", search: { all: true } })}
+            onClick={() =>
+              void navigate({
+                to: "/curriculum",
+                search: { all: true },
+              })
+            }
           >
             Show more units ({hiddenCount})
           </Button>
@@ -353,6 +555,9 @@ function CurriculumPage() {
           });
         }}
       />
+
+      <ChannelPrinciplesDialog open={principlesOpen} onOpenChange={setPrinciplesOpen} />
+      <UnitGuideDialog unit={guideUnit} onClose={() => setGuideUnit(null)} />
     </PageContainer>
   );
 }

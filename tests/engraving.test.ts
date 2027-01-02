@@ -43,7 +43,7 @@ describe("engraving quantizer", () => {
   });
 
   it("splits full drum kit scores into two independent voices without spurious 16th rests or hollow half-note kicks", () => {
-    const rockLesson = CURRICULUM_UNITS[1]!.lessons[0]!.score;
+    const rockLesson = CURRICULUM_UNITS[7]!.lessons[0]!.score;
     const bars = engraveScoreBars(rockLesson);
     expect(bars.length).toBeGreaterThan(0);
 

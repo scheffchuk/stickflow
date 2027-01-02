@@ -86,6 +86,7 @@ function createInitialState(): LocalStoreState {
       placementLevel: 0,
       lessonProgress: {},
       rudimentProgress: {},
+      routineProgress: {},
       completedDailyDates: [],
       dropoutBestBars: 0,
       parrotClears: 0,
@@ -169,6 +170,7 @@ export function hydrateLocalStore(): LocalStoreState {
         progress: {
           ...base.progress,
           ...parsed.progress,
+          routineProgress: parsed.progress?.routineProgress ?? {},
           streak: {
             ...base.progress.streak,
             ...parsed.progress?.streak,
@@ -397,6 +399,45 @@ export function recordSpecialDrillCompletion(kind: "parrot" | "polyrhythm" | "sp
       speedTrainerBumps: prev.speedTrainerBumps + (kind === "speed-bump" ? 1 : 0),
     },
   });
+}
+
+export function recordRoutineStepCompletion(options: {
+  routineId: string;
+  stepId: string;
+  totalSteps: number;
+  durationMinutes: number;
+}): { routineCompleted: boolean } {
+  const curr = hydrateLocalStore();
+  const prev = curr.progress;
+  const allRoutines = { ...prev.routineProgress };
+  const existing = allRoutines[options.routineId] ?? {
+    completions: 0,
+    completedStepIds: [],
+    lastCompletedDate: null,
+  };
+  const nextStepIds = existing.completedStepIds.includes(options.stepId)
+    ? existing.completedStepIds
+    : [...existing.completedStepIds, options.stepId];
+  const justCompletedRoutine = nextStepIds.length >= options.totalSteps;
+  const today = todayYmd();
+
+  allRoutines[options.routineId] = {
+    completions: existing.completions + (justCompletedRoutine ? 1 : 0),
+    completedStepIds: justCompletedRoutine ? [] : nextStepIds,
+    lastCompletedDate: justCompletedRoutine ? today : existing.lastCompletedDate,
+  };
+
+  persist({
+    ...curr,
+    progress: {
+      ...prev,
+      xp: prev.xp + (justCompletedRoutine ? 65 : 25),
+      streak: recordPracticeMinutes(prev.streak, Math.max(0.5, options.durationMinutes), today),
+      routineProgress: allRoutines,
+    },
+  });
+
+  return { routineCompleted: justCompletedRoutine };
 }
 
 export function saveLocalCustomScore(

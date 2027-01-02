@@ -156,14 +156,14 @@ function HomePage() {
   const goalPct = Math.min(100, Math.round((todayMinutes / goalMinutes) * 100));
 
   const quickDestinations: readonly {
-    to: "/curriculum" | "/drills" | "/rudiments" | "/library";
+    to: "/routines" | "/curriculum" | "/drills" | "/rudiments" | "/library";
     search?: { tab: "dropout" };
     title: string;
   }[] = [
+    { to: "/routines", title: "Routines" },
     { to: "/curriculum", title: "Curriculum" },
     { to: "/drills", title: "Sight-reading" },
     { to: "/rudiments", title: "Rudiments" },
-    { to: "/library", title: "Groove Studio" },
   ];
 
   return (

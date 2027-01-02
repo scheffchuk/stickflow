@@ -27,6 +27,14 @@ import {
   type RhythmLevel,
 } from "@/domain/generators";
 import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
+import {
+  getRoutineById,
+  getRoutineStep,
+  PRACTICE_ROUTINES,
+  ROUTINE_SCALE_OPTIONS,
+  scaleStepDurationSeconds,
+  type RoutineScale,
+} from "@/domain/routines";
 import type { Hand, ScoreMode, TimeSignature } from "@/domain/score";
 import {
   recordSpecialDrillCompletion,
@@ -38,6 +46,7 @@ import {
 type PlayKind =
   | "lesson"
   | "rudiment"
+  | "routine"
   | "sight"
   | "daily"
   | "poly"
@@ -48,6 +57,8 @@ type PlayKind =
 export interface PlaySearchParams {
   kind: PlayKind;
   id?: string;
+  step?: number;
+  scale?: RoutineScale;
   seed?: number;
   level?: RhythmLevel;
   mode?: ScoreMode;
@@ -64,6 +75,7 @@ export interface PlaySearchParams {
 const VALID_KINDS = new Set<PlayKind>([
   "lesson",
   "rudiment",
+  "routine",
   "sight",
   "daily",
   "poly",
@@ -71,6 +83,8 @@ const VALID_KINDS = new Set<PlayKind>([
   "custom",
   "placement",
 ]);
+
+const VALID_SCALES = new Set<RoutineScale>(ROUTINE_SCALE_OPTIONS.map((opt) => opt.scale));
 
 const VALID_RATIOS = new Set<PolyrhythmRatio>(["3:2", "4:3", "5:4", "5:3", "7:4"]);
 
@@ -86,6 +100,7 @@ const DEFAULT_RETURNS: Record<PlayKind, string> = {
   lesson: "/curriculum",
   placement: "/curriculum",
   rudiment: "/rudiments",
+  routine: "/routines",
   sight: "/drills",
   poly: "/drills",
   parrot: "/drills",
@@ -104,6 +119,12 @@ export const Route = createFileRoute("/play")({
     const rawKind = typeof search.kind === "string" ? (search.kind as PlayKind) : "lesson";
     const kind: PlayKind = VALID_KINDS.has(rawKind) ? rawKind : "lesson";
     const id = typeof search.id === "string" && search.id.trim() ? search.id.trim() : undefined;
+    const step =
+      search.step !== undefined ? parseIntInRange(search.step, 0, 20, 0) : undefined;
+    const scale =
+      typeof search.scale === "string" && VALID_SCALES.has(search.scale as RoutineScale)
+        ? (search.scale as RoutineScale)
+        : undefined;
     const rawSeed = Number(search.seed);
     const seed = Number.isFinite(rawSeed) ? Math.trunc(rawSeed) >>> 0 : undefined;
     const level =
@@ -137,7 +158,7 @@ export const Route = createFileRoute("/play")({
         ? search.returnTo
         : undefined;
 
-    return { kind, id, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
+    return { kind, id, step, scale, seed, level, mode, bars, ts, rests, ratio, stage, lead, bpm, returnTo };
   },
   component: PlayPage,
 });
@@ -188,7 +209,11 @@ function LockedGateView({
               render={
                 <Link
                   to="/play"
-                  search={{ kind: "lesson", id: prereqLessonId, returnTo: "/curriculum" }}
+                  search={{
+                    kind: "lesson",
+                    id: prereqLessonId,
+                    returnTo: "/curriculum",
+                  }}
                 />
               }
               nativeButton={false}
@@ -232,37 +257,36 @@ function LockedGateView({
   );
 }
 
-function getLessonLockGate(
-  lessonId: string | undefined,
-  unlocks: UnlockState,
-): {
-  lesson: (typeof ALL_CURRICULUM_LESSONS)[number];
-  idx: number;
-  lockProps: {
-    title: string;
-    requirement: string;
-    prereqLessonId: string;
-    prereqButtonLabel: string;
-    placementStage: 1 | 2 | 3;
-  } | null;
-} {
-  const lesson =
-    ALL_CURRICULUM_LESSONS.find((l) => l.id === lessonId) ?? unlocks.nextRecommendedLesson;
+function getLessonLockGate(lessonId: string | undefined, unlocks: UnlockState) {
+  const recommended = unlocks.nextRecommendedLesson;
+  const lesson = ALL_CURRICULUM_LESSONS.find((l) => l.id === lessonId) ?? recommended;
   const idx = ALL_CURRICULUM_LESSONS.findIndex((l) => l.id === lesson.id);
   if (unlocks.unlockedLessonIds.has(lesson.id)) {
     return { lesson, idx, lockProps: null };
   }
-  const prev = idx > 0 ? ALL_CURRICULUM_LESSONS[idx - 1] : unlocks.nextRecommendedLesson;
+  const prev = idx > 0 ? ALL_CURRICULUM_LESSONS[idx - 1] : recommended;
   const targetLesson =
-    prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : unlocks.nextRecommendedLesson;
-  const placementStage: 1 | 2 | 3 =
-    lesson.unitNumber <= 2 ? 1 : lesson.unitNumber <= 4 ? 2 : 3;
+    prev && unlocks.unlockedLessonIds.has(prev.id) ? prev : recommended;
+  const placementStage: 1 | 2 | 3 | undefined =
+    lesson.unitNumber <= 2
+      ? 1
+      : lesson.unitNumber <= 4
+        ? 2
+        : lesson.unitNumber <= 6 || (lesson.unitNumber === 7 && lesson.lessonNumber === 1)
+          ? 3
+          : undefined;
+  const prereqLabel = prev
+    ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})`
+    : "the previous lesson";
+  const requirement = placementStage
+    ? `Master ${prereqLabel} with ≥85% accuracy at target BPM—or pass Placement Test Stage ${placementStage}—to unlock this lesson.`
+    : `Master ${prereqLabel} with ≥85% accuracy at target BPM to unlock this lesson.`;
   return {
     lesson,
     idx,
     lockProps: {
       title: `${lesson.title} is locked`,
-      requirement: `Master ${prev ? `Lesson ${prev.unitNumber}.${prev.lessonNumber} (${prev.title})` : "the previous lesson"} with ≥85% accuracy at target BPM—or pass Placement Test Stage ${placementStage}—to unlock this lesson.`,
+      requirement,
       prereqLessonId: targetLesson.id,
       prereqButtonLabel:
         targetLesson.id === prev?.id
@@ -310,12 +334,19 @@ function LessonPlayView({
         targetBpm: lesson.targetBpm,
         minAccuracy: lesson.minAccuracy,
       }}
+      coaching={lesson.coaching}
       nextAction={nextAction}
     />
   );
 }
 
-function PlacementPlayView({ stageId, backTo }: { stageId?: string; backTo: string }) {
+function PlacementPlayView({
+  stageId,
+  backTo,
+}: {
+  stageId?: string;
+  backTo: string;
+}) {
   const navigate = useNavigate();
   const [passed, setPassed] = useState(false);
   const stageNum = parseIntInRange(stageId, 1, 3, 1);
@@ -502,7 +533,7 @@ function PolyrhythmPlayView({
     return (
       <LockedGateView
         title="Polyrhythm Trainer is locked"
-        requirement="Master Unit 3 (Essential Rudiments & Sticking)—or pass Placement Test Stage 2—to unlock the 7-stage Polyrhythm Trainer."
+        requirement="Master Unit 3 (Weak-Hand Symmetry & Unison Control)—or pass Placement Test Stage 2—to unlock the 7-stage Polyrhythm Trainer."
         backTo={backTo}
         prereqLessonId={unlocks.nextRecommendedLesson.id}
         prereqButtonLabel={`Continue: Lesson ${unlocks.nextRecommendedLesson.unitNumber}.${unlocks.nextRecommendedLesson.lessonNumber}`}
@@ -560,7 +591,7 @@ function getParrotLockGate(level: RhythmLevel, mode: ScoreMode, unlocks: UnlockS
     return {
       title: "Kit Groove Echo is locked",
       requirement:
-        "Master Unit 2 (Core Rock & Pop Grooves)—or pass Placement Test Stage 1—to unlock Kit Groove Echo.",
+        "Master Unit 2 (Single-Stroke Flow & Tension-Free Speed)—or pass Placement Test Stage 1—to unlock Kit Groove Echo.",
       prereqLessonId: unlocks.nextRecommendedLesson.id,
       prereqButtonLabel: nextLabel,
       placementStage: 1 as const,
@@ -721,6 +752,86 @@ function ParrotPlayView({
   );
 }
 
+function RoutinePlayView({
+  search,
+  backTo,
+}: {
+  search: PlaySearchParams;
+  backTo: string;
+}) {
+  const navigate = useNavigate();
+  const routine = getRoutineById(search.id) ?? PRACTICE_ROUTINES[0]!;
+  const stepIndex = Math.max(0, Math.min(routine.steps.length - 1, search.step ?? 0));
+  const scale: RoutineScale = search.scale ?? "standard";
+  const step = getRoutineStep(routine, stepIndex);
+  const targetDurationSec = scaleStepDurationSeconds(step.defaultMinutes, scale);
+  const hasNext = stepIndex < routine.steps.length - 1;
+
+  const goToStep = (nextIdx: number) => {
+    void navigate({
+      to: "/play",
+      search: {
+        kind: "routine",
+        id: routine.id,
+        step: nextIdx,
+        scale,
+        returnTo: backTo,
+      },
+    });
+  };
+
+  const nextAction: PracticeStageNextAction = hasNext
+    ? {
+        label: `Next: ${routine.steps[stepIndex + 1]!.title}`,
+        onClick: () => goToStep(stepIndex + 1),
+      }
+    : {
+        label: "Finish routine",
+        onClick: () => void navigate({ to: "/routines", search: { routine: routine.id, scale } }),
+      };
+
+  const score =
+    search.bpm !== undefined ? { ...step.score, bpm: search.bpm } : step.score;
+
+  return (
+    <PracticeStage
+      score={score}
+      backTo={backTo}
+      backLabel={`Back to ${routine.title}`}
+      onBack={
+        backTo === "/routines"
+          ? () => void navigate({ to: "/routines", search: { routine: routine.id, scale } })
+          : undefined
+      }
+      routineBlock={{
+        routineId: routine.id,
+        routineTitle: routine.title,
+        stepId: step.id,
+        stepIndex,
+        totalSteps: routine.steps.length,
+        targetDurationSec,
+        focusCue: step.focusCue,
+        checkpoints: step.checkpoints,
+        steadyTempoRule: step.steadyTempoRule,
+        recommendedSubdivision: step.recommendedSubdivision,
+        recommendCountSyllables: step.recommendCountSyllables,
+      }}
+      topBarExtra={
+        hasNext ? (
+          <Button
+            size="compact"
+            variant="secondary"
+            onClick={() => goToStep(stepIndex + 1)}
+          >
+            Skip step
+          </Button>
+        ) : null
+      }
+      nextAction={nextAction}
+    />
+  );
+}
+
 function CustomPlayView({
   customId,
   backTo,
@@ -756,6 +867,8 @@ function PlayPage() {
       return <PlacementPlayView stageId={search.id} backTo={backTo} />;
     case "rudiment":
       return <RudimentPlayView rudimentId={search.id} backTo={backTo} unlocks={unlocks} />;
+    case "routine":
+      return <RoutinePlayView search={search} backTo={backTo} />;
     case "sight":
       return <SightPlayView search={search} backTo={backTo} unlocks={unlocks} />;
     case "daily":

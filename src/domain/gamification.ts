@@ -1,5 +1,6 @@
 import type { LessonProgressRecord, UnlockState } from "./curriculum";
 import type { PerformanceResult, TakeGrade } from "./grader";
+import type { RoutineProgressRecord } from "./routines";
 import { PAS_40_RUDIMENTS } from "./rudiments";
 import type { InputLane } from "./score";
 
@@ -147,6 +148,7 @@ export interface UserProgressSnapshot {
   placementLevel: number;
   lessonProgress: Record<string, LessonProgressRecord>;
   rudimentProgress: Record<string, Partial<Record<InputLane, RudimentLaneStats>>>;
+  routineProgress?: Record<string, RoutineProgressRecord>;
   completedDailyDates: string[];
   dropoutBestBars: number;
   parrotClears: number;
@@ -187,6 +189,10 @@ export function evaluateBadges(
     0,
     ...Object.values(snapshot.rudimentProgress["single-paradiddle"] ?? {}).map((l) => l?.bestBpm ?? 0),
   );
+  const routineRecords = Object.values(snapshot.routineProgress ?? {});
+  const totalRoutineCompletions = routineRecords.reduce((acc, rec) => acc + rec.completions, 0);
+  const foundationsCompleted =
+    (snapshot.routineProgress?.["beginner-foundations"]?.completions ?? 0) >= 1;
 
   return [
     { id: "first-take", title: "First Groove", description: "Complete your very first scored take.", category: "consistency", earned: snapshot.totalTakes >= 1 },
@@ -197,12 +203,14 @@ export function evaluateBadges(
     { id: "streak-30", title: "Iron Metronome", description: "Hold a 30-day practice streak.", category: "consistency", earned: snapshot.streak.bestStreak >= 30 },
     { id: "daily-1", title: "Daily Challenger", description: "Complete a Daily Challenge.", category: "consistency", earned: snapshot.completedDailyDates.length >= 1 },
     { id: "daily-7", title: "Seven Dailies", description: "Complete 7 Daily Challenges.", category: "consistency", earned: snapshot.completedDailyDates.length >= 7 },
-    { id: "unit-1", title: "Pulse Locked", description: "Master Unit 1 (Pulse, Counting & First Beat).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(1) },
-    { id: "unit-2", title: "Rock Foundation", description: "Master Unit 2 (Core Rock & Pop Grooves).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(2) },
-    { id: "unit-3", title: "Stick Control", description: "Master Unit 3 (Essential Rudiments & Sticking).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(3) },
-    { id: "unit-4", title: "Fill Navigator", description: "Master Unit 4 (Toms, Fills & Crash Recovery).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(4) },
-    { id: "unit-5", title: "Funk Pocket", description: "Master Unit 5 (16th Notes & Ghost Notes).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(5) },
-    { id: "unit-6", title: "Complete Drummer", description: "Master all 6 core curriculum units.", category: "curriculum", earned: unlocks.completedUnitNumbers.has(6) },
+    { id: "unit-1", title: "Rebound Disciplined", description: "Master Unit 1 (Grip, Posture & Rebound Mechanics).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(1) },
+    { id: "unit-2", title: "Tension-Free Speed", description: "Master Unit 2 (Single-Stroke Flow & Tension-Free Speed).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(2) },
+    { id: "unit-3", title: "Balanced Hands", description: "Master Unit 3 (Weak-Hand Symmetry & Unison Control).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(3) },
+    { id: "unit-4", title: "Moeller & Doubles", description: "Master Unit 4 (Double Strokes, Open-Close & Moeller Motion).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(4) },
+    { id: "unit-5", title: "Checklist Clock", description: "Master Unit 5 (The Rhythmic Checklist & Internal Time).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(5) },
+    { id: "unit-6", title: "Four-Limb Pocket", description: "Master Unit 6 (Kick Technique, Foot Speed & Independence).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(6) },
+    { id: "unit-7", title: "Linear Vocabulary", description: "Master Unit 7 (Rudiments on the Kit & Linear Fill Vocabulary).", category: "curriculum", earned: unlocks.completedUnitNumbers.has(7) },
+    { id: "unit-8", title: "Complete Drummer", description: "Master all 8 units of the Dimitri Fantini Method curriculum.", category: "curriculum", earned: unlocks.completedUnitNumbers.has(8) },
     { id: "rudiment-5", title: "Pad Apprentice", description: "Earn Bronze+ on 5 PAS rudiments.", category: "rudiments", earned: bronzePlus >= 5 },
     { id: "rudiment-20", title: "Half the 40", description: "Earn Bronze+ on 20 PAS rudiments.", category: "rudiments", earned: bronzePlus >= 20 },
     { id: "rudiment-gold-10", title: "Gold Hands", description: "Earn Gold+ on 10 PAS rudiments.", category: "rudiments", earned: goldPlus >= 10 },
@@ -213,6 +221,8 @@ export function evaluateBadges(
     { id: "dropout-8", title: "Internal Clock", description: "Survive 8 silent bars in Dropout.", category: "timing", earned: snapshot.dropoutBestBars >= 8 },
     { id: "dropout-16", title: "Human Click Track", description: "Survive 16+ silent bars in Dropout.", category: "timing", earned: snapshot.dropoutBestBars >= 16 },
     { id: "speed-ramp", title: "Tempo Climber", description: "Trigger 3 automatic BPM bumps in Speed Trainer.", category: "timing", earned: snapshot.speedTrainerBumps >= 3 },
+    { id: "routine-first", title: "Routine Builder", description: "Complete a full guided practice routine.", category: "consistency", earned: totalRoutineCompletions >= 1 },
+    { id: "routine-foundations", title: "Solid Foundation", description: "Complete the Beginner Hand Foundations routine.", category: "consistency", earned: foundationsCompleted },
     { id: "creator", title: "Beat Maker", description: "Create a custom groove or import MIDI/MusicXML.", category: "creativity", earned: snapshot.customPatternsCreated + snapshot.importedScoresCount >= 1 },
   ];
 }

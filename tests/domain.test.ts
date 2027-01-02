@@ -33,8 +33,10 @@ import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
 import {
   beatToSeconds,
   extractMissedMeasuresScore,
+  getBarMetronomeTicks,
   sliceScoreMeasures,
   totalBeats,
+  type TimeSignature,
 } from "@/domain/score";
 import { evaluatePlacementAdvancement } from "@/storage/progressStore";
 
@@ -147,7 +149,7 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
   });
 
   it("slices measure ranges and extracts missed bars accurately", () => {
-    const lesson = CURRICULUM_UNITS[0]!.lessons[0]!.score;
+    const lesson = CURRICULUM_UNITS[0]!.lessons[2]!.score;
     const sliced = sliceScoreMeasures(lesson, 2, 3);
     expect(sliced.bars).toBe(2);
     expect(sliced.notes[0]?.beat).toBe(0);
@@ -160,7 +162,7 @@ describe("Rhythm, Groove, Polyrhythm, Parrot & Daily Generators", () => {
 
 describe("Timing Grader, Dropout, and Speed Trainer", () => {
   it("grades perfect, early, late, wrong-hand, miss, and auto-calibration offset hints", () => {
-    const score = CURRICULUM_UNITS[0]!.lessons[0]!.score;
+    const score = CURRICULUM_UNITS[0]!.lessons[2]!.score;
     const bpm = score.bpm;
 
     const perfectHits: HitEvent[] = score.notes.map((n) => ({
@@ -246,7 +248,7 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
     expect(loopedRes.accuracy).toBe(100);
     expect(loopedRes.missCount).toBe(0);
 
-    const kitLesson = CURRICULUM_UNITS[0]!.lessons[2]!.score;
+    const kitLesson = CURRICULUM_UNITS[7]!.lessons[0]!.score;
     const wrongPieceHits: HitEvent[] = kitLesson.notes.map((n) => ({
       timeSec: beatToSeconds(n.beat, kitLesson.bpm),
       piece: "tom-floor",
@@ -379,11 +381,33 @@ describe("Hard-Locked Curriculum & Gamification", () => {
     };
     const unlocks = evaluateUnlocks(snapshot.lessonProgress, 0);
     const badges = evaluateBadges(snapshot, unlocks);
-    expect(badges).toHaveLength(25);
+    expect(badges).toHaveLength(29);
     expect(badges.find((b) => b.id === "dropout-8")?.earned).toBe(true);
     expect(badges.find((b) => b.id === "creator")?.earned).toBe(true);
 
     const plan = buildDailyPracticePlan(snapshot, unlocks, "2027-01-04");
     expect(plan).toHaveLength(4);
+  });
+
+  it("aligns metronome count-in and bar downbeats across 4/4, 3/4, 5/4, 6/8, and 7/8 subdivisions", () => {
+    const meters: TimeSignature[] = [
+      { beats: 4, beatValue: 4 },
+      { beats: 3, beatValue: 4 },
+      { beats: 5, beatValue: 4 },
+      { beats: 6, beatValue: 8 },
+      { beats: 7, beatValue: 8 },
+    ];
+    for (const ts of meters) {
+      const countIn = getBarMetronomeTicks(ts, 4, true);
+      expect(countIn[0]).toEqual({ beatOffset: 0, kind: "high" });
+      expect(countIn.every((t) => t.kind !== "sub")).toBe(true);
+      for (const sub of [1, 2, 3, 4] as const) {
+        const ticks = getBarMetronomeTicks(ts, sub, false);
+        expect(ticks[0]).toEqual({ beatOffset: 0, kind: "high" });
+        expect(ticks.filter((t) => t.kind === "high")).toHaveLength(1);
+        const span = ts.beatValue === 8 ? ts.beats / 2 : ts.beats;
+        expect(ticks[ticks.length - 1]!.beatOffset).toBeLessThan(span);
+      }
+    }
   });
 });

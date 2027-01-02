@@ -76,7 +76,6 @@ describe("video-derived practice routines", () => {
 
   it("scales routine durations monotonically across quick, standard, and deep presets", () => {
     const foundations = getRoutineById("beginner-foundations")!;
-    expect(foundations).toBeDefined();
     expect(getRoutineStep(foundations, 99).id).toBe(foundations.steps[foundations.steps.length - 1]!.id);
 
     const quick = getRoutineTotalMinutes(foundations, "quick");
@@ -87,7 +86,7 @@ describe("video-derived practice routines", () => {
     expect(scaleStepDurationSeconds(3, "standard")).toBe(180);
   });
 
-  it("computes honest dynamic consistency only on velocity-sensitive lanes, never fabricating for keyboard", () => {
+  it("computes honest dynamic consistency only on MIDI velocity lanes, never fabricating for keyboard or mic", () => {
     const moeller = buildMoellerTripletsScore({ variant: "right-lead", bpm: 80 });
 
     const keyHits: HitEvent[] = moeller.notes.map((n) => ({
@@ -103,6 +102,19 @@ describe("video-derived practice routines", () => {
     });
     expect(keyRes.dynamicConsistencyPct).toBeNull();
     expect(keyRes.accentContrastOk).toBeNull();
+
+    const micHits: HitEvent[] = moeller.notes.map((n) => ({
+      timeSec: beatToSeconds(n.beat, moeller.bpm),
+      piece: n.piece,
+      velocity: n.accent ? 110 : 60,
+      inputLane: "mic",
+    }));
+    const micRes = gradePerformance(moeller, micHits, {
+      preset: "normal",
+      inputLane: "mic",
+    });
+    expect(micRes.dynamicConsistencyPct).toBeNull();
+    expect(micRes.accentContrastOk).toBeNull();
 
     const midiCleanHits: HitEvent[] = moeller.notes.map((n) => ({
       timeSec: beatToSeconds(n.beat, moeller.bpm),

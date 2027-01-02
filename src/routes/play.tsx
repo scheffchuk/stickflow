@@ -36,6 +36,7 @@ import {
   getRoutineById,
   getRoutineStep,
   PRACTICE_ROUTINES,
+  ROUTINE_SCALE_OPTIONS,
   scaleStepDurationSeconds,
   type RoutineScale,
 } from "@/domain/routines";
@@ -89,7 +90,7 @@ const VALID_KINDS = new Set<PlayKind>([
   "placement",
 ]);
 
-const VALID_SCALES = new Set<RoutineScale>(["quick", "standard", "deep"]);
+const VALID_SCALES = new Set<RoutineScale>(ROUTINE_SCALE_OPTIONS.map((opt) => opt.scale));
 
 const VALID_RATIOS = new Set<PolyrhythmRatio>(["3:2", "4:3", "5:4", "5:3", "7:4"]);
 
@@ -930,6 +931,11 @@ function RoutinePlayView({
       score={score}
       backTo={backTo}
       backLabel={`Back to ${routine.title}`}
+      onBack={
+        backTo === "/routines"
+          ? () => void navigate({ to: "/routines", search: { routine: routine.id, scale } })
+          : undefined
+      }
       routineBlock={{
         routineId: routine.id,
         routineTitle: routine.title,

@@ -190,6 +190,7 @@ function dispatchPracticeKey(
     isPlaying: boolean;
     disabledPlay: boolean;
     onStart: () => void;
+    onRestart: () => void;
     onStop: () => void;
     onHit: (piece: DrumPiece, velocity: number, hand?: Hand) => void;
   },
@@ -201,7 +202,7 @@ function dispatchPracticeKey(
   }
   if (e.code === "KeyR" && !e.metaKey && !e.ctrlKey && e.shiftKey) {
     e.preventDefault();
-    if (!ctx.disabledPlay) ctx.onStart();
+    if (!ctx.disabledPlay) ctx.onRestart();
     return;
   }
   if (e.code === "Enter") {
@@ -325,21 +326,32 @@ function LessonCoachingStrip({
   );
 }
 
-function LessonCoachingDialog({
+function StageGuideDialog({
   open,
   onOpenChange,
+  routineBlock,
   coaching,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  coaching: LessonCoaching;
+  routineBlock?: RoutineBlockConfig;
+  coaching?: LessonCoaching;
 }) {
   const shape = useShape();
+  const title = routineBlock ? "How to practice this block" : coaching ? "Lesson guide" : "";
+  const focusCue = routineBlock?.focusCue ?? coaching?.focusCue ?? "";
+  const checkpoints = routineBlock?.checkpoints ?? coaching?.checkpoints ?? [];
+  const mistakeToAvoid = coaching?.mistakeToAvoid;
+  const steadyTempoRule = routineBlock?.steadyTempoRule ?? coaching?.steadyTempoRule ?? "";
+  const sourceVideo = coaching?.sourceVideo;
+
+  if (!routineBlock && !coaching) return null;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle>Lesson guide</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-4">
           <div className={cn("bg-hover px-3.5 py-2.5", shape.bg)}>
@@ -350,7 +362,7 @@ function LessonCoachingDialog({
               className={cn(typeClass("body"), "mt-0.5 text-foreground")}
               style={{ fontVariationSettings: fontWeights.semibold }}
             >
-              {coaching.focusCue}
+              {focusCue}
             </p>
           </div>
           <div className="flex flex-col gap-2">
@@ -358,104 +370,54 @@ function LessonCoachingDialog({
               Technique checkpoints
             </span>
             <ul className="flex flex-col gap-1.5 pl-4 list-disc">
-              {coaching.checkpoints.map((cp) => (
+              {checkpoints.map((cp) => (
                 <li key={cp} className={cn(typeClass("body"), "text-foreground")}>
                   {cp}
                 </li>
               ))}
             </ul>
           </div>
-          <div className="flex flex-col gap-1 border-t border-border/60 pt-3">
-            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-              Mistake to avoid
-            </span>
-            <p className={cn(typeClass("caption"), "text-foreground")}>
-              {coaching.mistakeToAvoid}
-            </p>
-          </div>
+          {mistakeToAvoid ? (
+            <div className="flex flex-col gap-1 border-t border-border/60 pt-3">
+              <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                Mistake to avoid
+              </span>
+              <p className={cn(typeClass("caption"), "text-foreground")}>
+                {mistakeToAvoid}
+              </p>
+            </div>
+          ) : null}
           <div className="flex flex-col gap-1 border-t border-border/60 pt-3">
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>
               Tempo discipline
             </span>
             <p className={cn(typeClass("caption"), "text-foreground")}>
-              {coaching.steadyTempoRule}
+              {steadyTempoRule}
             </p>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-            <span className={cn(typeClass("caption"), "truncate text-muted-foreground")}>
-              {coaching.sourceVideo.title}
-            </span>
-            <Button
-              variant="secondary"
-              size="compact"
-              trailingIcon={ExternalLink}
-              render={
-                <a
-                  href={getYouTubeUrl(coaching.sourceVideo)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Watch ${coaching.sourceVideo.title} on YouTube`}
-                />
-              }
-              nativeButton={false}
-            >
-              Watch
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function RoutineGuideDialog({
-  open,
-  onOpenChange,
-  block,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  block: RoutineBlockConfig;
-}) {
-  const shape = useShape();
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
-        <DialogHeader>
-          <DialogTitle>How to practice this block</DialogTitle>
-        </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <div className={cn("bg-hover px-3.5 py-2.5", shape.bg)}>
-            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-              Primary focus
-            </span>
-            <p
-              className={cn(typeClass("body"), "mt-0.5 text-foreground")}
-              style={{ fontVariationSettings: fontWeights.semibold }}
-            >
-              {block.focusCue}
-            </p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-              Technique checkpoints
-            </span>
-            <ul className="flex flex-col gap-2 pl-4 list-disc">
-              {block.checkpoints.map((cp) => (
-                <li key={cp} className={cn(typeClass("body"), "text-foreground")}>
-                  {cp}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="border-t border-border/60 pt-3">
-            <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-              Tempo discipline
-            </span>
-            <p className={cn(typeClass("caption"), "mt-1 text-foreground")}>
-              {block.steadyTempoRule}
-            </p>
-          </div>
+          {sourceVideo ? (
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+              <span className={cn(typeClass("caption"), "truncate text-muted-foreground")}>
+                {sourceVideo.title}
+              </span>
+              <Button
+                variant="secondary"
+                size="compact"
+                trailingIcon={ExternalLink}
+                render={
+                  <a
+                    href={getYouTubeUrl(sourceVideo)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Watch ${sourceVideo.title} on YouTube`}
+                  />
+                }
+                nativeButton={false}
+              >
+                Watch
+              </Button>
+            </div>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>
@@ -985,6 +947,8 @@ function StageCustomizeDialog({
   onOpenChange,
   bpm,
   prefs,
+  showCountSyllables,
+  onToggleCountSyllables,
   overrideGuideNotes,
   loopEnabled,
   metronomeSubdivision,
@@ -1012,6 +976,8 @@ function StageCustomizeDialog({
   onOpenChange: (open: boolean) => void;
   bpm: number;
   prefs: UserPreferences;
+  showCountSyllables: boolean;
+  onToggleCountSyllables: () => void;
   overrideGuideNotes?: boolean;
   loopEnabled: boolean;
   metronomeSubdivision: MetronomeSubdivision;
@@ -1080,10 +1046,8 @@ function StageCustomizeDialog({
               />
               <Switch
                 label="Count syllables"
-                checked={prefs.showCountSyllables}
-                onToggle={() =>
-                  updatePreferences({ showCountSyllables: !prefs.showCountSyllables })
-                }
+                checked={showCountSyllables}
+                onToggle={onToggleCountSyllables}
               />
               <Switch
                 label="Color-coded notes"
@@ -1371,7 +1335,6 @@ function usePracticeSession(opts: {
   rudimentId?: string;
   dailyDateKey?: string;
   placementMeta?: PracticeStageProps["placementMeta"];
-  onRoutineStepDone?: (durationMinutes: number) => void;
   onSpeedTrainerChange: React.Dispatch<React.SetStateAction<SpeedTrainerState>>;
   onBpmBump: (bpm: number) => void;
   onTakeComplete?: PracticeStageProps["onTakeComplete"];
@@ -1391,7 +1354,6 @@ function usePracticeSession(opts: {
     rudimentId,
     dailyDateKey,
     placementMeta,
-    onRoutineStepDone,
     onSpeedTrainerChange,
     onBpmBump,
     onTakeComplete,
@@ -1483,7 +1445,9 @@ function usePracticeSession(opts: {
   const stopPlayback = useCallback(
     (gradeIfLooped = false) => {
       const hitsToGrade =
-        hitsRef.current.length > 0 ? hitsRef.current : lastCompletedCycleHitsRef.current;
+        lastCompletedCycleHitsRef.current.length > 0
+          ? lastCompletedCycleHitsRef.current
+          : hitsRef.current;
       const shouldGradeLoop =
         gradeIfLooped &&
         isPlayingRef.current &&
@@ -1517,14 +1481,12 @@ function usePracticeSession(opts: {
         durationMinutes: durationMin,
         rudimentId: isWholeScore ? rudimentId : undefined,
       });
-      onRoutineStepDone?.(durationMin);
       takeKeyRef.current += 1;
       setLastResult({ result, xpGained, newlyMastered, takeKey: takeKeyRef.current });
       onTakeComplete?.(result, xpGained, newlyMastered);
     },
     [
       isWholeScore,
-      onRoutineStepDone,
       onTakeComplete,
       playAlongSelfCheck,
       prefs.latencyOffsetMs,
@@ -1683,9 +1645,10 @@ function usePracticeInputListeners(opts: {
     hand?: Hand,
   ) => void;
   startPlayback: () => void;
+  onRestart: () => void;
   stopPlayback: (gradeIfLooped: boolean) => void;
 }) {
-  const { mode, modalOpen, disabledPlay, isPlayingRef, registerHit, startPlayback, stopPlayback } =
+  const { mode, modalOpen, disabledPlay, isPlayingRef, registerHit, startPlayback, onRestart, stopPlayback } =
     opts;
 
   useEffect(() => {
@@ -1700,13 +1663,14 @@ function usePracticeInputListeners(opts: {
         isPlaying: isPlayingRef.current,
         disabledPlay,
         onStart: () => startPlayback(),
+        onRestart,
         onStop: () => stopPlayback(true),
         onHit: (piece, velocity, hand) => registerHit(piece, "keys", velocity, hand),
       });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [disabledPlay, isPlayingRef, modalOpen, mode, registerHit, startPlayback, stopPlayback]);
+  }, [disabledPlay, isPlayingRef, modalOpen, mode, onRestart, registerHit, startPlayback, stopPlayback]);
 }
 
 function useRoutineBlockTimer(
@@ -1716,6 +1680,11 @@ function useRoutineBlockTimer(
 ) {
   const [remainingSec, setRemainingSec] = useState(targetDurationSec);
   const remainingRef = useRef(targetDurationSec);
+  const onExpiredRef = useRef(onExpired);
+
+  useEffect(() => {
+    onExpiredRef.current = onExpired;
+  }, [onExpired]);
 
   useEffect(() => {
     if (!active || remainingRef.current <= 0) return;
@@ -1725,11 +1694,11 @@ function useRoutineBlockTimer(
       setRemainingSec(next);
       if (next === 0) {
         window.clearInterval(id);
-        onExpired();
+        onExpiredRef.current();
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [active, onExpired]);
+  }, [active]);
 
   const resetTimer = useCallback(() => {
     remainingRef.current = targetDurationSec;
@@ -1772,30 +1741,6 @@ function StageGuideStrip({
   return null;
 }
 
-function StageGuideDialog({
-  open,
-  onOpenChange,
-  routineBlock,
-  coaching,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  routineBlock?: RoutineBlockConfig;
-  coaching?: LessonCoaching;
-}) {
-  if (routineBlock) {
-    return (
-      <RoutineGuideDialog open={open} onOpenChange={onOpenChange} block={routineBlock} />
-    );
-  }
-  if (coaching) {
-    return (
-      <LessonCoachingDialog open={open} onOpenChange={onOpenChange} coaching={coaching} />
-    );
-  }
-  return null;
-}
-
 function StageBodyContent({
   routineBlock,
   coaching,
@@ -1806,6 +1751,7 @@ function StageBodyContent({
   effectiveScore,
   bpm,
   prefs,
+  showCountSyllables,
   hideNotation,
   idlePrompt,
   resolvedTheme,
@@ -1835,6 +1781,7 @@ function StageBodyContent({
   effectiveScore: DrumScore;
   bpm: number;
   prefs: UserPreferences;
+  showCountSyllables: boolean;
   hideNotation: boolean;
   idlePrompt: React.ReactNode;
   resolvedTheme: "dark" | "light";
@@ -1871,11 +1818,7 @@ function StageBodyContent({
         bpm={bpm}
         showBeginnerOverlay={prefs.showBeginnerOverlay}
         showStickingLabels={prefs.showStickingLabels}
-        showCountSyllables={
-          prefs.showCountSyllables ||
-          Boolean(routineBlock?.recommendCountSyllables) ||
-          Boolean(coaching?.recommendCountSyllables)
-        }
+        showCountSyllables={showCountSyllables}
         evaluations={session.lastResult?.result.evaluations}
         liveFeedback={session.liveFeedback}
         hideNotation={hideNotation}
@@ -1969,6 +1912,9 @@ function PracticeStageInner({
   const [metronomeSubdivision, setMetronomeSubdivision] = useState<MetronomeSubdivision>(
     routineBlock?.recommendedSubdivision ?? coaching?.recommendedSubdivision ?? 1,
   );
+  const [countSyllablesOverride, setCountSyllablesOverride] = useState<boolean | null>(
+    routineBlock?.recommendCountSyllables || coaching?.recommendCountSyllables ? true : null,
+  );
   const [playAlongSelfCheck, setPlayAlongSelfCheck] = useState(false);
   const [metronomeOn, setMetronomeOn] = useState(true);
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -1984,6 +1930,7 @@ function PracticeStageInner({
   });
 
   const bpm = bpmOverride ?? score.bpm;
+  const showCountSyllables = countSyllablesOverride ?? prefs.showCountSyllables;
   const activeScore = missedOverride ?? score;
   const clampedEndBar = Math.min(loopEndBar, activeScore.bars);
   const clampedStartBar = Math.min(loopStartBar, clampedEndBar);
@@ -2005,6 +1952,7 @@ function PracticeStageInner({
         durationMinutes,
       });
       routineBlock.onBlockComplete?.();
+      void syncGuestAndPullCloud().catch(() => undefined);
     },
     [routineBlock],
   );
@@ -2024,7 +1972,6 @@ function PracticeStageInner({
     rudimentId,
     dailyDateKey,
     placementMeta,
-    onRoutineStepDone: recordRoutineOnce,
     onSpeedTrainerChange: setSpeedTrainer,
     onBpmBump: setBpmOverride,
     onTakeComplete,
@@ -2045,6 +1992,11 @@ function PracticeStageInner({
     handleRoutineTimerExpired,
   );
 
+  const handleRestart = useCallback(() => {
+    if (routineBlock) routineTimer.resetTimer();
+    startPlayback();
+  }, [routineBlock, routineTimer, startPlayback]);
+
   usePracticeInputListeners({
     mode: effectiveScore.mode,
     modalOpen: customizeOpen || guideOpen,
@@ -2052,6 +2004,7 @@ function PracticeStageInner({
     isPlayingRef,
     registerHit,
     startPlayback,
+    onRestart: handleRestart,
     stopPlayback,
   });
 
@@ -2098,6 +2051,7 @@ function PracticeStageInner({
         effectiveScore={effectiveScore}
         bpm={bpm}
         prefs={prefs}
+        showCountSyllables={showCountSyllables}
         hideNotation={hideNotation}
         idlePrompt={idlePrompt}
         resolvedTheme={resolvedTheme}
@@ -2121,10 +2075,7 @@ function PracticeStageInner({
           updatePreferences({ latencyOffsetMs: prefs.latencyOffsetMs + hintMs });
           session.setAppliedCalibKey(key);
         }}
-        onRestart={() => {
-          if (routineBlock) routineTimer.resetTimer();
-          session.startPlayback();
-        }}
+        onRestart={handleRestart}
         onDisableLoop={() => {
           stopIfPlaying();
           setLoopEnabled(false);
@@ -2151,6 +2102,12 @@ function PracticeStageInner({
         onOpenChange={setCustomizeOpen}
         bpm={bpm}
         prefs={prefs}
+        showCountSyllables={showCountSyllables}
+        onToggleCountSyllables={() => {
+          const next = !showCountSyllables;
+          setCountSyllablesOverride(next);
+          updatePreferences({ showCountSyllables: next });
+        }}
         overrideGuideNotes={overrideGuideNotes}
         loopEnabled={loopEnabled}
         metronomeSubdivision={metronomeSubdivision}

@@ -37,7 +37,7 @@ interface RoutinesSearchParams {
   scale?: RoutineScale;
 }
 
-const VALID_SCALES = new Set<RoutineScale>(["quick", "standard", "deep"]);
+const VALID_SCALES = new Set<RoutineScale>(ROUTINE_SCALE_OPTIONS.map((opt) => opt.scale));
 
 export const Route = createFileRoute("/routines")({
   validateSearch: (search: Record<string, unknown>): RoutinesSearchParams => {

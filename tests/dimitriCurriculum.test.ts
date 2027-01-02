@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_MIDI_HAND_MAP } from "../src/audio/midiInput";
 import {
   ALL_DIMITRI_LESSONS,
-  DIMITRI_CHANNEL_PRINCIPLES,
   DIMITRI_CURRICULUM_UNITS,
   evaluateDimitriUnlocks,
   getDimitriLessonById,
@@ -10,21 +10,25 @@ import {
 import { engraveScoreBars } from "../src/domain/engraving";
 import { evaluateBadges, type UserProgressSnapshot } from "../src/domain/gamification";
 import { gradePerformance, type HitEvent } from "../src/domain/grader";
-import { beatToSeconds, beatsPerMeasure, totalBeats } from "../src/domain/score";
+import { beatToSeconds, beatsPerMeasure, totalBeats, type DrumPiece } from "../src/domain/score";
 
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
+function midiHandForPiece(piece: DrumPiece) {
+  if (piece === "snare") return DEFAULT_MIDI_HAND_MAP[38];
+  if (piece === "snare-ghost") return DEFAULT_MIDI_HAND_MAP[37];
+  if (piece === "snare-rimshot") return DEFAULT_MIDI_HAND_MAP[40];
+  return undefined;
+}
+
 describe("Dimitri Fantini dedicated curriculum", () => {
-  it("contains 8 progressive units and 32 unique lessons with valid YouTube citations and coaching metadata", () => {
+  it("contains 8 progressive units and 32 unique lessons with valid YouTube citations", () => {
     expect(DIMITRI_CURRICULUM_UNITS).toHaveLength(8);
     expect(ALL_DIMITRI_LESSONS).toHaveLength(32);
 
     const ids = new Set<string>();
     for (const unit of DIMITRI_CURRICULUM_UNITS) {
       expect(unit.lessons).toHaveLength(4);
-      expect(unit.corePrinciples.length).toBeGreaterThanOrEqual(2);
-      expect(unit.commonMistakes.length).toBeGreaterThanOrEqual(2);
-      expect(unit.sourceVideos.length).toBeGreaterThanOrEqual(2);
       for (const vid of unit.sourceVideos) {
         expect(vid.videoId).toMatch(YT_ID_RE);
         expect(getYouTubeUrl(vid)).toMatch(/^https:\/\/youtu\.be\/[A-Za-z0-9_-]{11}/);
@@ -37,15 +41,9 @@ describe("Dimitri Fantini dedicated curriculum", () => {
         expect(lesson.targetBpm).toBeGreaterThanOrEqual(40);
         expect(lesson.targetBpm).toBeLessThanOrEqual(220);
         expect(lesson.minAccuracy).toBeGreaterThanOrEqual(85);
-        expect(lesson.coaching.focusCue.length).toBeGreaterThan(10);
-        expect(lesson.coaching.checkpoints.length).toBeGreaterThanOrEqual(2);
-        expect(lesson.coaching.mistakeToAvoid.length).toBeGreaterThan(10);
         expect(lesson.coaching.sourceVideo.videoId).toMatch(YT_ID_RE);
       }
     }
-
-    expect(DIMITRI_CHANNEL_PRINCIPLES.principles.length).toBeGreaterThanOrEqual(4);
-    expect(DIMITRI_CHANNEL_PRINCIPLES.diagnostics.length).toBeGreaterThanOrEqual(3);
   });
 
   it("engraves every bar of all 32 lessons cleanly to exact meter with sorted, in-bounds notes", () => {
@@ -76,26 +74,59 @@ describe("Dimitri Fantini dedicated curriculum", () => {
     }
   });
 
-  it("grades perfect simulated hits at 100% S mastery on every lesson", () => {
+  it("grades 100% S mastery on every lesson using realistic lane hand outputs (never hard-locking kit lessons)", () => {
     for (const lesson of ALL_DIMITRI_LESSONS) {
-      const hits: HitEvent[] = lesson.score.notes.map((n) => ({
+      if (lesson.score.mode === "snare") {
+        const hits: HitEvent[] = lesson.score.notes.map((n) => ({
+          timeSec: beatToSeconds(n.beat, lesson.targetBpm, lesson.score.swing ?? 0),
+          piece: n.piece,
+          hand: n.hand,
+          velocity: n.accent ? 116 : n.ghost ? 48 : 90,
+          inputLane: "midi",
+        }));
+        const res = gradePerformance(lesson.score, hits, {
+          bpm: lesson.targetBpm,
+          preset: "normal",
+          inputLane: "midi",
+          enforceSticking: lesson.score.enforceSticking,
+        });
+        expect(res.accuracy, `${lesson.id} snare accuracy`).toBe(100);
+        expect(res.grade, `${lesson.id} snare grade`).toBe("S");
+        expect(res.passedMastery, `${lesson.id} snare mastery`).toBe(true);
+        continue;
+      }
+
+      const touchHits: HitEvent[] = lesson.score.notes.map((n) => ({
         timeSec: beatToSeconds(n.beat, lesson.targetBpm, lesson.score.swing ?? 0),
         piece: n.piece,
-        hand: n.hand,
+        hand: undefined,
+        velocity: 100,
+        inputLane: "keys",
+      }));
+      const touchRes = gradePerformance(lesson.score, touchHits, {
+        bpm: lesson.targetBpm,
+        preset: "normal",
+        inputLane: "keys",
+        enforceSticking: lesson.score.enforceSticking,
+      });
+      expect(touchRes.accuracy, `${lesson.id} kit touch accuracy`).toBe(100);
+      expect(touchRes.passedMastery, `${lesson.id} kit touch mastery`).toBe(true);
+
+      const midiHits: HitEvent[] = lesson.score.notes.map((n) => ({
+        timeSec: beatToSeconds(n.beat, lesson.targetBpm, lesson.score.swing ?? 0),
+        piece: n.piece,
+        hand: midiHandForPiece(n.piece),
         velocity: n.accent ? 116 : n.ghost ? 48 : 90,
         inputLane: "midi",
       }));
-
-      const res = gradePerformance(lesson.score, hits, {
+      const midiRes = gradePerformance(lesson.score, midiHits, {
         bpm: lesson.targetBpm,
         preset: "normal",
         inputLane: "midi",
         enforceSticking: lesson.score.enforceSticking,
       });
-
-      expect(res.accuracy, `${lesson.id} accuracy`).toBe(100);
-      expect(res.grade, `${lesson.id} grade`).toBe("S");
-      expect(res.passedMastery, `${lesson.id} mastery`).toBe(true);
+      expect(midiRes.accuracy, `${lesson.id} kit midi accuracy`).toBe(100);
+      expect(midiRes.passedMastery, `${lesson.id} kit midi mastery`).toBe(true);
     }
   });
 

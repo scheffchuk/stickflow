@@ -211,7 +211,7 @@ export function gradePerformance(
 
     usedHitIndices.add(bestHitIdx);
     const matchedHit = normalizedHits[bestHitIdx]!;
-    if (options.inputLane !== "keys" && Number.isFinite(matchedHit.velocity)) {
+    if (options.inputLane === "midi" && Number.isFinite(matchedHit.velocity)) {
       if (exp.note.accent) {
         matchedAccentVelocities.push(matchedHit.velocity);
       } else if (!exp.note.ghost) {
@@ -323,7 +323,7 @@ export function gradePerformance(
   }
 
   let dynamicConsistencyPct: number | null = null;
-  if (options.inputLane !== "keys" && matchedRegularVelocities.length >= 4) {
+  if (options.inputLane === "midi" && matchedRegularVelocities.length >= 4) {
     const meanVel =
       matchedRegularVelocities.reduce((acc, v) => acc + v, 0) / matchedRegularVelocities.length;
     if (meanVel > 0) {
@@ -337,7 +337,7 @@ export function gradePerformance(
 
   let accentContrastOk: boolean | null = null;
   if (
-    options.inputLane !== "keys" &&
+    options.inputLane === "midi" &&
     matchedAccentVelocities.length >= 2 &&
     matchedRegularVelocities.length >= 2
   ) {

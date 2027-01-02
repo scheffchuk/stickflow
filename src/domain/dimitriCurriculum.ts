@@ -43,7 +43,6 @@ export interface DimitriLesson extends CurriculumLesson {
 }
 
 export interface DimitriUnit extends CurriculumUnit {
-  channelPillar: string;
   corePrinciples: readonly string[];
   commonMistakes: readonly MistakeFix[];
   sourceVideos: readonly VideoCitation[];
@@ -220,7 +219,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Grip, Posture & Rebound Mechanics",
     subtitle: "Build a tension-free grip, clean 4-stroke stick control, and natural basketball-dribble rebound.",
     unlocksSummary: "Unlocks Unit 2 (Single-Stroke Flow & Tension-Free Speed)",
-    channelPillar: "Grip & Rebound",
     corePrinciples: [
       "Sit tall, shake your arms limp like Jell-O, bend elbows near 90°, and form the grip with minimal shift from that relaxed state.",
       "Keep an open thumb-index gap (~1/3 up the stick) and keep middle, ring, and pinky pads lightly resting against the stick.",
@@ -403,7 +401,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Single-Stroke Flow & Tension-Free Speed",
     subtitle: "Unlock relaxed hand speed with opposite-lead switches, burst cells, and the full subdivision tree.",
     unlocksSummary: "Unlocks Unit 3 (Weak-Hand Symmetry & Unison Control)",
-    channelPillar: "Single Strokes & Speed",
     corePrinciples: [
       "Speed is a byproduct of removing tension and unnecessary lift—never of forcing notes faster.",
       "Alternate lead hands (L-lead after R 8ths, R-lead after L 8ths) so single strokes have zero weak-side stutter.",
@@ -571,7 +568,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 80,
-          enforceSticking: true,
           notes: [
             ...repeatBars(1, 4, (_b, o) =>
               [0, 1, 2, 3].flatMap((beat): HitSpec[] => {
@@ -642,7 +638,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Weak-Hand Symmetry & Unison Control",
     subtitle: "Use the 1:3 strong-to-weak gauge, three stick heights, and kick-to-left-hand alignment to erase hand bias.",
     unlocksSummary: "Unlocks Unit 4 (Double Strokes, Open-Close & Moeller Motion)",
-    channelPillar: "Weak-Hand Symmetry",
     corePrinciples: [
       "Strong-hand reference gauge (1:3 ratio): play 1 bar of the strong hand as your height/volume benchmark right before 3 bars of the weak hand.",
       "Train identical mechanics at Full (90°), Half (45°), and Tap (1–3\") heights with zero pre-windup lift.",
@@ -798,7 +793,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 80,
-          enforceSticking: true,
           notes: repeatBars(4, 4, (bar, o) => {
             const out: HitSpec[] = [];
             for (let beat = 0; beat < 4; beat++) {
@@ -843,7 +837,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Double Strokes, Open-Close & Moeller Motion",
     subtitle: "Build even, punchy double strokes, inverted tap-accent control, and 5-stroke kit workflows.",
     unlocksSummary: "Unlocks Unit 5 (The Rhythmic Checklist & Internal Time)",
-    channelPillar: "Doubles & Open-Close",
     corePrinciples: [
       "Replace squeezed wrist-only doubles with open-close: wrist opens down on stroke 1, back fingers snap closed on stroke 2.",
       "Invert doubles (tap → accent) to strengthen the second stroke until R R L L matches R L R L in volume and spacing.",
@@ -967,7 +960,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           timeSignature: { beats: 3, beatValue: 4 },
           bars: 4,
           bpm: 76,
-          enforceSticking: true,
           notes: repeatBars(4, 3, (bar, o) => {
             const hands: HitSpec[] = [];
             for (let i = 0; i < 12; i++) {
@@ -1032,7 +1024,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 96,
-          enforceSticking: true,
           notes: repeatBars(4, 4, (bar, o) => {
             const feet: HitSpec[] = [0, 1, 2, 3].map((b) => ({
               beat: o + b,
@@ -1091,7 +1082,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "The Rhythmic Checklist & Internal Time",
     subtitle: "Internalize every 16th-note and triplet partial against steady ostinatos and vocal counting.",
     unlocksSummary: "Unlocks Unit 6 (Kick Technique, Foot Speed & Limb Independence)",
-    channelPillar: "Rhythmic Checklist",
     corePrinciples: [
       "Check everything to play anything: systematically drill 1, e, &, and a (plus all 8 triplet combos) instead of relying on memory.",
       "Vocalize '1 e & a' out loud as a fifth limb wired directly to speech centers—keep your voice flat so you don't chase accents.",
@@ -1167,7 +1157,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 70,
-          enforceSticking: true,
           notes: repeatBars(4, 4, (bar, o) => {
             const out: HitSpec[] = [];
             for (let b = 0; b < 4; b++) {
@@ -1271,7 +1260,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 50,
-          enforceSticking: true,
           notes: repeatBars(4, 4, (bar, o) => {
             const out: HitSpec[] = [];
             for (let b = 0; b < 4; b++) {
@@ -1309,7 +1297,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Kick Technique, Foot Speed & Independence",
     subtitle: "Master slide kick doubles, downbeat-reset displacement, left-foot hi-hat chicks, and 5/4 Samba ostinatos.",
     unlocksSummary: "Unlocks Unit 7 (Rudiments on the Kit & Linear Fill Vocabulary)",
-    channelPillar: "Feet & Independence",
     corePrinciples: [
       "Keep the ball of your foot on the pedal board at all times: slide forward from mid-board to top for fast double kicks.",
       "Land heel and ball together on the final hit so your leg gets brief recovery windows and the beater releases cleanly.",
@@ -1348,7 +1335,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 80,
-          enforceSticking: true,
           notes: [
             ...([
               { beat: 0, lead: "snare" as const },
@@ -1404,7 +1390,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 82,
-          enforceSticking: true,
           notes: repeatBars(2, 4, (bar, o) => {
             const hh: HitSpec[] = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map((b) => ({
               beat: o + b,
@@ -1468,7 +1453,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 65,
-          enforceSticking: true,
           notes: (() => {
             const half1 = (beatStart: number, gid: string): HitSpec[] => [
               { beat: beatStart, duration: 1 / 6, piece: "hihat-pedal", tuplet: { actual: 6, normal: 4, groupId: gid } },
@@ -1532,7 +1516,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           timeSignature: { beats: 5, beatValue: 4 },
           bars: 2,
           bpm: 55,
-          enforceSticking: true,
           notes: repeatBars(2, 5, (_bar, o) => [
             ...sambaFeet(o, 5),
             ...Array.from({ length: 20 }, (_, i): HitSpec => {
@@ -1569,7 +1552,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Rudiments on the Kit & Linear Fill Vocabulary",
     subtitle: "Turn singles, paradiddle-diddles, six-stroke rolls, and displaced linear chops into musical fills.",
     unlocksSummary: "Unlocks Unit 8 (Pro Grooves, Iconic Shuffles & Legend Studies)",
-    channelPillar: "Rudiments & Linear Fills",
     corePrinciples: [
       "Spatial side-mapping: place right-hand accents on right-side voices (floor tom/ride) and left accents on left voices (rack tom/hat) to avoid crossovers.",
       "Use control (down) strokes after accents so interior doubles whisper cleanly behind melodic accents.",
@@ -1644,7 +1626,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 85,
-          enforceSticking: true,
           notes: [
             ...Array.from({ length: 16 }, (_, i): HitSpec => {
               const rSeq: readonly Hand[] = ["R", "L", "R", "R", "L", "L", "R", "L", "R", "R", "L", "L", "R", "L", "R", "R"];
@@ -1702,7 +1683,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 80,
-          enforceSticking: true,
           notes: [
             ...rockBar(0),
             ...rockBar(4),
@@ -1750,7 +1730,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 80,
-          enforceSticking: true,
           notes: [
             { beat: 0, duration: 0.5, piece: "hihat-closed", hand: "R" },
             { beat: 0, duration: 0.5, piece: "kick" },
@@ -1803,7 +1782,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
     title: "Pro Grooves, Iconic Shuffles & Legend Studies",
     subtitle: "Apply dynamics, half-time shuffles, Bonham triplets, and Colaiuta's 7/8 over-the-barline feel.",
     unlocksSummary: "Completes the Dimitri Fantini Method Curriculum",
-    channelPillar: "Grooves & Legends",
     corePrinciples: [
       "Dynamic balance makes simple grooves sound pro: keep hi-hat softer than snare and kick, and stop backbeats low so ghost notes whisper.",
       "Build complex grooves layer by layer: hands alone first, then downbeat kick, then offbeat 'a' kick.",
@@ -1842,7 +1820,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 72,
-          enforceSticking: true,
           notes: repeatBars(2, 4, (_b, o) => [
             ...[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map((b): HitSpec => ({
               beat: o + b,
@@ -1889,7 +1866,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 4,
           bpm: 65,
-          enforceSticking: true,
           notes: repeatBars(4, 4, (bar, o) => {
             const out: HitSpec[] = [];
             for (let b = 0; b < 4; b++) {
@@ -1953,7 +1929,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           mode: "kit",
           bars: 2,
           bpm: 88,
-          enforceSticking: true,
           notes: [
             { beat: 0, duration: 1 / 3, piece: "crash", hand: "R", accent: true, tuplet: { actual: 3, normal: 2, groupId: "df83-b0-t0" } },
             { beat: 0, duration: 1, piece: "kick" },
@@ -2010,7 +1985,6 @@ export const DIMITRI_CURRICULUM_UNITS: readonly DimitriUnit[] = [
           timeSignature: { beats: 7, beatValue: 8 },
           bars: 2,
           bpm: 112,
-          enforceSticking: true,
           notes: repeatBars(2, 3.5, (bar, o) => {
             const out: HitSpec[] = [];
             for (let e = 0; e < 7; e++) {

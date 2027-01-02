@@ -33,8 +33,10 @@ import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
 import {
   beatToSeconds,
   extractMissedMeasuresScore,
+  getBarMetronomeTicks,
   sliceScoreMeasures,
   totalBeats,
+  type TimeSignature,
 } from "@/domain/score";
 import { evaluatePlacementAdvancement } from "@/storage/progressStore";
 
@@ -385,5 +387,27 @@ describe("Hard-Locked Curriculum & Gamification", () => {
 
     const plan = buildDailyPracticePlan(snapshot, unlocks, "2027-01-04");
     expect(plan).toHaveLength(4);
+  });
+
+  it("aligns metronome count-in and bar downbeats across 4/4, 3/4, 5/4, 6/8, and 7/8 subdivisions", () => {
+    const meters: TimeSignature[] = [
+      { beats: 4, beatValue: 4 },
+      { beats: 3, beatValue: 4 },
+      { beats: 5, beatValue: 4 },
+      { beats: 6, beatValue: 8 },
+      { beats: 7, beatValue: 8 },
+    ];
+    for (const ts of meters) {
+      const countIn = getBarMetronomeTicks(ts, 4, true);
+      expect(countIn[0]).toEqual({ beatOffset: 0, kind: "high" });
+      expect(countIn.every((t) => t.kind !== "sub")).toBe(true);
+      for (const sub of [1, 2, 3, 4] as const) {
+        const ticks = getBarMetronomeTicks(ts, sub, false);
+        expect(ticks[0]).toEqual({ beatOffset: 0, kind: "high" });
+        expect(ticks.filter((t) => t.kind === "high")).toHaveLength(1);
+        const span = ts.beatValue === 8 ? ts.beats / 2 : ts.beats;
+        expect(ticks[ticks.length - 1]!.beatOffset).toBeLessThan(span);
+      }
+    }
   });
 });

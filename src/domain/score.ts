@@ -363,6 +363,52 @@ export function beatsPerMeasure(ts: TimeSignature): number {
   return ts.beatValue === 8 ? ts.beats / 2 : ts.beats;
 }
 
+export interface MetronomeTick {
+  beatOffset: number;
+  kind: "high" | "low" | "sub";
+}
+
+export function getBarMetronomeTicks(
+  ts: TimeSignature,
+  subdivision: 1 | 2 | 3 | 4,
+  isCountIn: boolean,
+): MetronomeTick[] {
+  const ticks: MetronomeTick[] = [];
+  if (ts.beatValue === 8) {
+    if (isCountIn || subdivision <= 2) {
+      for (let i = 0; i < ts.beats; i++) {
+        ticks.push({ beatOffset: i * 0.5, kind: i === 0 ? "high" : "low" });
+      }
+      return ticks;
+    }
+    const perEighth = subdivision === 3 ? 3 : 2;
+    const step = 0.5 / perEighth;
+    const total = ts.beats * perEighth;
+    for (let i = 0; i < total; i++) {
+      ticks.push({
+        beatOffset: i * step,
+        kind: i === 0 ? "high" : i % perEighth === 0 ? "low" : "sub",
+      });
+    }
+    return ticks;
+  }
+
+  if (isCountIn || subdivision === 1) {
+    for (let b = 0; b < ts.beats; b++) {
+      ticks.push({ beatOffset: b, kind: b === 0 ? "high" : "low" });
+    }
+    return ticks;
+  }
+  const total = ts.beats * subdivision;
+  for (let i = 0; i < total; i++) {
+    ticks.push({
+      beatOffset: i / subdivision,
+      kind: i === 0 ? "high" : i % subdivision === 0 ? "low" : "sub",
+    });
+  }
+  return ticks;
+}
+
 export function totalBeats(score: DrumScore): number {
   return beatsPerMeasure(score.timeSignature) * score.bars;
 }

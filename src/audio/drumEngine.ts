@@ -2,6 +2,7 @@ import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatToSeconds,
   beatsPerMeasure,
+  getBarMetronomeTicks,
   totalBeats,
   type DrumNote,
   type DrumPiece,
@@ -376,7 +377,9 @@ export class DrumAudioEngine {
     const totalPlaySec = scoreBeats * secPerBeat;
 
     const subdivision = opts.metronomeSubdivision ?? 1;
-    let nextClickTick = -countInBeats * subdivision;
+    let nextBarIdx = -opts.countInBars;
+    let nextTickInBar = 0;
+    let barTicks = getBarMetronomeTicks(opts.score.timeSignature, subdivision, nextBarIdx < 0);
     let nextNoteIdx = 0;
     let cycleIndex = 0;
     let completedCycles = 0;
@@ -388,15 +391,21 @@ export class DrumAudioEngine {
       const horizon = now + lookaheadSec;
 
       while (true) {
-        const beat = nextClickTick / subdivision;
+        const tick = barTicks[nextTickInBar];
+        if (!tick) {
+          nextBarIdx += 1;
+          nextTickInBar = 0;
+          barTicks = getBarMetronomeTicks(opts.score.timeSignature, subdivision, nextBarIdx < 0);
+          continue;
+        }
+        const beat = nextBarIdx * barBeats + tick.beatOffset;
         const beatTimeSec = this.playStartSec + beat * secPerBeat;
         if (beatTimeSec > horizon) break;
 
         if (!opts.loop && beat >= scoreBeats - 1e-6) break;
 
         const beatInCycle = ((beat % scoreBeats) + scoreBeats) % scoreBeats;
-        const isCountIn = nextClickTick < 0;
-        const isWholeBeat = ((nextClickTick % subdivision) + subdivision) % subdivision === 0;
+        const isCountIn = nextBarIdx < 0;
         const isMuted =
           !isCountIn &&
           opts.muteClickRange &&
@@ -404,15 +413,14 @@ export class DrumAudioEngine {
           beatInCycle < opts.muteClickRange.endBeat;
 
         if (opts.playMetronome && !isMuted) {
-          if (isWholeBeat) {
-            const beatInBar = ((Math.round(beat) % barBeats) + barBeats) % barBeats;
-            this.triggerClick(beatInBar === 0, beatTimeSec);
-          } else if (!isCountIn) {
+          if (tick.kind === "sub") {
             this.triggerSubdivisionClick(beatTimeSec);
+          } else {
+            this.triggerClick(tick.kind === "high", beatTimeSec);
           }
         }
 
-        nextClickTick += 1;
+        nextTickInBar += 1;
       }
 
       if (opts.playGuideNotes) {

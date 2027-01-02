@@ -11,6 +11,7 @@ import {
   Mic,
   MicOff,
   Minus,
+  Pause,
   Play,
   Plus,
   Repeat,
@@ -83,6 +84,8 @@ import type { MetronomeSubdivision } from "@/domain/routines";
 import {
   beatsPerMeasure,
   buildPreviewSampleScore,
+  clampGapClickConfig,
+  DEFAULT_GAP_CLICK,
   DRUM_PIECES,
   extractMissedMeasuresScore,
   LEFT_HAND_KEY_CODES,
@@ -90,9 +93,17 @@ import {
   totalBeats,
   type DrumPiece,
   type DrumScore,
+  type GapClickConfig,
   type Hand,
   type InputLane,
 } from "@/domain/score";
+import {
+  applyWaitModeHit,
+  createWaitModeState,
+  formatWaitSlicePrompt,
+  getCurrentWaitSlice,
+  type WaitModeState,
+} from "@/domain/waitMode";
 import { submitDailyScoreToConvex, syncGuestAndPullCloud } from "@/lib/convexSync";
 import {
   MIC_THRESHOLD_VERSION,
@@ -993,6 +1004,89 @@ function PreviewTransportButton({
   );
 }
 
+function StageActiveModeChips({
+  loopEnabled,
+  waitMode,
+  metronomeOn,
+  metronomeSubdivision,
+  gapClick,
+  speedTrainer,
+  hasMissedOverride,
+  onDisableLoop,
+  onDisableWaitMode,
+  onCycleSubdivision,
+  onDisableGapClick,
+  onDisableSpeed,
+  onClearMissedOverride,
+}: {
+  loopEnabled: boolean;
+  waitMode: boolean;
+  metronomeOn: boolean;
+  metronomeSubdivision: MetronomeSubdivision;
+  gapClick: GapClickConfig;
+  speedTrainer: SpeedTrainerState;
+  hasMissedOverride: boolean;
+  onDisableLoop: () => void;
+  onDisableWaitMode: () => void;
+  onCycleSubdivision: () => void;
+  onDisableGapClick: () => void;
+  onDisableSpeed: () => void;
+  onClearMissedOverride: () => void;
+}) {
+  const subLabel =
+    SUBDIVISION_OPTIONS.find((s) => s.value === metronomeSubdivision)?.label ?? "1/4";
+
+  return (
+    <>
+      {loopEnabled ? (
+        <Button variant="tertiary" size="compact" leadingIcon={Repeat} onClick={onDisableLoop}>
+          Loop<span className="hidden sm:inline"> on</span>
+        </Button>
+      ) : null}
+
+      {waitMode ? (
+        <Button variant="tertiary" size="compact" leadingIcon={Pause} onClick={onDisableWaitMode}>
+          Wait<span className="hidden sm:inline"> mode</span>
+        </Button>
+      ) : null}
+
+      {metronomeSubdivision > 1 && !waitMode ? (
+        <Tooltip content="Cycle metronome subdivision click" side="top">
+          <Button variant="tertiary" size="compact" onClick={onCycleSubdivision}>
+            <span className="hidden sm:inline">Click </span>
+            {subLabel}
+          </Button>
+        </Tooltip>
+      ) : null}
+
+      {gapClick.enabled && metronomeOn && !waitMode ? (
+        <Button
+          variant="tertiary"
+          size="compact"
+          leadingIcon={VolumeX}
+          onClick={onDisableGapClick}
+        >
+          <span className="tabular-nums">
+            Gap {gapClick.playBars}/{gapClick.muteBars}
+          </span>
+        </Button>
+      ) : null}
+
+      {speedTrainer.enabled ? (
+        <Button variant="tertiary" size="compact" leadingIcon={Gauge} onClick={onDisableSpeed}>
+          Speed +{speedTrainer.stepBpm}
+        </Button>
+      ) : null}
+
+      {hasMissedOverride ? (
+        <Button size="compact" variant="secondary" onClick={onClearMissedOverride}>
+          Full piece
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 function StageTransportStrip({
   mode,
   isPlaying,
@@ -1003,7 +1097,10 @@ function StageTransportStrip({
   disabledPlay,
   primaryActionOverride,
   loopEnabled,
+  waitMode,
+  metronomeOn,
   metronomeSubdivision,
+  gapClick,
   speedTrainer,
   micActive,
   hasMissedOverride,
@@ -1011,7 +1108,9 @@ function StageTransportStrip({
   onTogglePreview,
   onRestart,
   onDisableLoop,
+  onDisableWaitMode,
   onCycleSubdivision,
+  onDisableGapClick,
   onDisableSpeed,
   onToggleMic,
   onClearMissedOverride,
@@ -1025,7 +1124,10 @@ function StageTransportStrip({
   disabledPlay: boolean;
   primaryActionOverride?: PracticeStageProps["primaryActionOverride"];
   loopEnabled: boolean;
+  waitMode: boolean;
+  metronomeOn: boolean;
   metronomeSubdivision: MetronomeSubdivision;
+  gapClick: GapClickConfig;
   speedTrainer: SpeedTrainerState;
   micActive: boolean;
   hasMissedOverride: boolean;
@@ -1033,13 +1135,13 @@ function StageTransportStrip({
   onTogglePreview: () => void;
   onRestart: () => void;
   onDisableLoop: () => void;
+  onDisableWaitMode: () => void;
   onCycleSubdivision: () => void;
+  onDisableGapClick: () => void;
   onDisableSpeed: () => void;
   onToggleMic: () => void;
   onClearMissedOverride: () => void;
 }) {
-  const subLabel =
-    SUBDIVISION_OPTIONS.find((s) => s.value === metronomeSubdivision)?.label ?? "1/4";
   return (
     <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
       {primaryActionOverride && !isPlaying ? (
@@ -1104,32 +1206,21 @@ function StageTransportStrip({
         <MicTransportButton micActive={micActive} onToggleMic={onToggleMic} />
       ) : null}
 
-      {loopEnabled ? (
-        <Button variant="tertiary" size="compact" leadingIcon={Repeat} onClick={onDisableLoop}>
-          Loop<span className="hidden sm:inline"> on</span>
-        </Button>
-      ) : null}
-
-      {metronomeSubdivision > 1 ? (
-        <Tooltip content="Cycle metronome subdivision click" side="top">
-          <Button variant="tertiary" size="compact" onClick={onCycleSubdivision}>
-            <span className="hidden sm:inline">Click </span>
-            {subLabel}
-          </Button>
-        </Tooltip>
-      ) : null}
-
-      {speedTrainer.enabled ? (
-        <Button variant="tertiary" size="compact" leadingIcon={Gauge} onClick={onDisableSpeed}>
-          Speed +{speedTrainer.stepBpm}
-        </Button>
-      ) : null}
-
-      {hasMissedOverride ? (
-        <Button size="compact" variant="secondary" onClick={onClearMissedOverride}>
-          Full piece
-        </Button>
-      ) : null}
+      <StageActiveModeChips
+        loopEnabled={loopEnabled}
+        waitMode={waitMode}
+        metronomeOn={metronomeOn}
+        metronomeSubdivision={metronomeSubdivision}
+        gapClick={gapClick}
+        speedTrainer={speedTrainer}
+        hasMissedOverride={hasMissedOverride}
+        onDisableLoop={onDisableLoop}
+        onDisableWaitMode={onDisableWaitMode}
+        onCycleSubdivision={onCycleSubdivision}
+        onDisableGapClick={onDisableGapClick}
+        onDisableSpeed={onDisableSpeed}
+        onClearMissedOverride={onClearMissedOverride}
+      />
     </div>
   );
 }
@@ -1178,6 +1269,25 @@ function ResultsCalibrationBanner({
         </BannerAction>
       </BannerActions>
     </Banner>
+  );
+}
+
+function ResultsDynamicsSummary({ result }: { result: PerformanceResult }) {
+  return (
+    <>
+      {result.dynamicConsistencyPct !== null ? (
+        <span>Dynamics {result.dynamicConsistencyPct}%</span>
+      ) : null}
+      {result.dynamicTargetCount > 0 && result.dynamicAccuracyPct !== null ? (
+        <span>
+          Dynamic cues {result.dynamicAccuracyPct}%
+          {result.dynamicIssueCount > 0 ? ` (${result.dynamicIssueCount} off)` : ""}
+        </span>
+      ) : null}
+      {result.accentContrastOk !== null ? (
+        <span>{result.accentContrastOk ? "Accents clear" : "Boost accents"}</span>
+      ) : null}
+    </>
   );
 }
 
@@ -1269,12 +1379,7 @@ function StageResultsCard({
               <span>{result.bpm} BPM</span>
               <span>Max combo {result.maxCombo}</span>
               <span>Average {avgLabel}</span>
-              {result.dynamicConsistencyPct !== null ? (
-                <span>Dynamics {result.dynamicConsistencyPct}%</span>
-              ) : null}
-              {result.accentContrastOk !== null ? (
-                <span>{result.accentContrastOk ? "Accents clear" : "Boost accents"}</span>
-              ) : null}
+              <ResultsDynamicsSummary result={result} />
             </div>
           </div>
         </div>
@@ -1506,7 +1611,9 @@ function StageCustomizeDialog({
   showCountSyllables,
   onToggleCountSyllables,
   loopEnabled,
+  waitMode,
   metronomeSubdivision,
+  gapClick,
   speedTrainer,
   activeScoreBars,
   clampedStartBar,
@@ -1519,7 +1626,9 @@ function StageCustomizeDialog({
   playAlongSelfCheck,
   onUpdateBpm,
   onToggleLoop,
+  onToggleWaitMode,
   onChangeSubdivision,
+  onChangeGapClick,
   onToggleSpeed,
   onChangeStartBar,
   onChangeEndBar,
@@ -1535,7 +1644,9 @@ function StageCustomizeDialog({
   showCountSyllables: boolean;
   onToggleCountSyllables: () => void;
   loopEnabled: boolean;
+  waitMode: boolean;
   metronomeSubdivision: MetronomeSubdivision;
+  gapClick: GapClickConfig;
   speedTrainer: SpeedTrainerState;
   activeScoreBars: number;
   clampedStartBar: number;
@@ -1548,7 +1659,9 @@ function StageCustomizeDialog({
   playAlongSelfCheck: boolean;
   onUpdateBpm: (bpm: number) => void;
   onToggleLoop: (enabled: boolean) => void;
+  onToggleWaitMode: (enabled: boolean) => void;
   onChangeSubdivision: (sub: MetronomeSubdivision) => void;
+  onChangeGapClick: (patch: Partial<GapClickConfig>) => void;
   onToggleSpeed: (enabled: boolean) => void;
   onChangeStartBar: (bar: number) => void;
   onChangeEndBar: (bar: number) => void;
@@ -1634,17 +1747,57 @@ function StageCustomizeDialog({
                 <TabsItem key={opt.value} index={idx} label={opt.label} />
               ))}
             </Tabs>
+
+            <Switch
+              label="Gap click (silent bars)"
+              checked={gapClick.enabled}
+              onToggle={() => onChangeGapClick({ enabled: !gapClick.enabled })}
+            />
+
+            {gapClick.enabled ? (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                  Click bars
+                </span>
+                <NumberField
+                  aria-label="Gap click bars"
+                  size="compact"
+                  value={gapClick.playBars}
+                  min={1}
+                  max={8}
+                  onValueChange={(v) => onChangeGapClick({ playBars: v ?? 3 })}
+                  className="w-24"
+                />
+                <span className={cn(typeClass("caption"), "text-muted-foreground")}>
+                  Silent bars
+                </span>
+                <NumberField
+                  aria-label="Gap silent bars"
+                  size="compact"
+                  value={gapClick.muteBars}
+                  min={1}
+                  max={4}
+                  onValueChange={(v) => onChangeGapClick({ muteBars: v ?? 1 })}
+                  className="w-24"
+                />
+              </div>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-3 border-t border-border/60 pt-4">
             <span className={cn(typeClass("caption"), "text-muted-foreground")}>
-              Loop and speed trainer
+              Practice mode and loop
             </span>
             <div className="flex flex-wrap items-center gap-3">
               <Switch
                 label="Loop passage"
                 checked={loopEnabled}
                 onToggle={() => onToggleLoop(!loopEnabled)}
+              />
+              <Switch
+                label="Wait mode (step-by-step)"
+                checked={waitMode}
+                onToggle={() => onToggleWaitMode(!waitMode)}
               />
               <Switch
                 label="Speed trainer (+5 BPM)"
@@ -1937,6 +2090,8 @@ function usePracticeSession(opts: {
   prefs: UserPreferences;
   isWholeScore: boolean;
   loopEnabled: boolean;
+  waitMode: boolean;
+  gapClick: GapClickConfig;
   speedTrainer: SpeedTrainerState;
   metronomeOn: boolean;
   metronomeSubdivision: MetronomeSubdivision;
@@ -1957,6 +2112,8 @@ function usePracticeSession(opts: {
     prefs,
     isWholeScore,
     loopEnabled,
+    waitMode,
+    gapClick,
     speedTrainer,
     metronomeOn,
     metronomeSubdivision,
@@ -1992,6 +2149,8 @@ function usePracticeSession(opts: {
   const bpmRef = useRef(bpm);
   const effectiveScoreRef = useRef(effectiveScore);
   const loopEnabledRef = useRef(loopEnabled);
+  const waitModeRef = useRef(waitMode);
+  const waitStateRef = useRef<WaitModeState | null>(null);
   const speedTrainerRef = useRef(speedTrainer);
   const lastHitLaneRef = useRef<InputLane>(inputLane);
   const flashIdRef = useRef(0);
@@ -2009,8 +2168,9 @@ function usePracticeSession(opts: {
     bpmRef.current = bpm;
     effectiveScoreRef.current = effectiveScore;
     loopEnabledRef.current = loopEnabled;
+    waitModeRef.current = waitMode;
     speedTrainerRef.current = speedTrainer;
-  }, [bpm, effectiveScore, loopEnabled, speedTrainer]);
+  }, [bpm, effectiveScore, loopEnabled, speedTrainer, waitMode]);
 
   useEffect(() => {
     return () => {
@@ -2037,7 +2197,14 @@ function usePracticeSession(opts: {
   );
 
   const registerHit = useCallback(
-    (piece: DrumPiece, lane: InputLane, velocity: number, hand?: Hand, audioTimeSec?: number) => {
+    (
+      piece: DrumPiece,
+      lane: InputLane,
+      velocity: number,
+      hand?: Hand,
+      audioTimeSec?: number,
+      velocitySensitive?: boolean,
+    ) => {
       if (lane === "mic" && isPreviewingRef.current) return;
       const engine = getDrumAudioEngine();
       engine.ensureContext();
@@ -2047,14 +2214,77 @@ function usePracticeSession(opts: {
       lastHitLaneRef.current = lane;
       setInputLane(lane);
 
-      if (!isPlayingRef.current || playAlongSelfCheck) return;
+      if (!isPlayingRef.current) return;
+
+      if (waitModeRef.current && waitStateRef.current) {
+        const currentScore = effectiveScoreRef.current;
+        const { next, outcome } = applyWaitModeHit(
+          waitStateRef.current,
+          { piece, hand, inputLane: lane },
+          {
+            mode: currentScore.mode,
+            enforceSticking: currentScore.enforceSticking,
+            loop: loopEnabledRef.current,
+          },
+        );
+        waitStateRef.current = next;
+
+        if (outcome.kind === "wrong-piece" || outcome.kind === "wrong-hand") {
+          const curSlice = getCurrentWaitSlice(next);
+          if (curSlice) {
+            const prompt = formatWaitSlicePrompt(next, {
+              mode: currentScore.mode,
+              enforceSticking: currentScore.enforceSticking,
+              inputLane: lane,
+            });
+            const prefix = outcome.kind === "wrong-hand" ? "Wrong hand" : "Wrong drum";
+            stageRef.current?.setBeat(curSlice.beat, `${prefix} · ${prompt}`);
+          }
+          return;
+        }
+
+        for (const nid of outcome.completedNoteIds) {
+          stageRef.current?.markNoteVerdict(nid, "perfect");
+        }
+
+        if (outcome.kind === "score-complete") {
+          waitStateRef.current = null;
+          isPlayingRef.current = false;
+          setIsPlaying(false);
+          stageRef.current?.setBeat(null, "Step practice complete");
+          return;
+        }
+
+        if (outcome.wrappedLoop) {
+          stageRef.current?.resetLiveMarks();
+        }
+        const nextSlice = getCurrentWaitSlice(next);
+        if (nextSlice) {
+          const prompt = formatWaitSlicePrompt(next, {
+            mode: currentScore.mode,
+            enforceSticking: currentScore.enforceSticking,
+            inputLane: lane,
+          });
+          stageRef.current?.setBeat(nextSlice.beat, prompt);
+        }
+        return;
+      }
+
+      if (playAlongSelfCheck) return;
       const rawRelSec = (audioTimeSec ?? engine.nowSec()) - playStartSecRef.current;
       const isLooped = loopEnabledRef.current || speedTrainerRef.current.enabled;
       const relSec =
         isLooped && cycleSecRef.current > 0
           ? wrapHitTimeForCycle(rawRelSec, cycleSecRef.current)
           : rawRelSec;
-      const hit: HitEvent = { timeSec: relSec, piece, hand, velocity, inputLane: lane };
+      const hit: HitEvent = {
+        timeSec: relSec,
+        piece,
+        hand,
+        velocity,
+        inputLane: lane,
+        velocitySensitive: velocitySensitive ?? lane === "midi",
+      };
       hitsRef.current.push(hit);
 
       const currentScore = effectiveScoreRef.current;
@@ -2069,6 +2299,7 @@ function usePracticeSession(opts: {
         stageRef.current?.markNoteVerdict(verdictInfo.noteId, verdictInfo.verdict);
         setLiveFeedback({
           verdict: verdictInfo.verdict,
+          dynamicVerdict: verdictInfo.dynamicVerdict,
           offsetMs: verdictInfo.offsetMs,
           pieceLabel: DRUM_PIECES[piece].shortLabel,
         });
@@ -2140,12 +2371,14 @@ function usePracticeSession(opts: {
       const shouldGradeLoop =
         gradeIfLooped &&
         !suppressLoopScoring &&
+        !waitModeRef.current &&
         isPlayingRef.current &&
         (loopEnabledRef.current || speedTrainerRef.current.enabled) &&
         hitsToGrade.length > 0 &&
         !playAlongSelfCheck;
 
       getDrumAudioEngine().stop();
+      waitStateRef.current = null;
       isPlayingRef.current = false;
       setIsPlaying(false);
       isPreviewingRef.current = false;
@@ -2315,6 +2548,23 @@ function usePracticeSession(opts: {
       setAppliedCalibKey(null);
       stageRef.current?.resetLiveMarks();
 
+      if (waitModeRef.current) {
+        engine.stop();
+        const initialWait = createWaitModeState(targetScore);
+        const firstSlice = getCurrentWaitSlice(initialWait);
+        if (!firstSlice) return;
+        waitStateRef.current = initialWait;
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+        const prompt = formatWaitSlicePrompt(initialWait, {
+          mode: targetScore.mode,
+          enforceSticking: targetScore.enforceSticking,
+          inputLane: lastHitLaneRef.current,
+        });
+        stageRef.current?.setBeat(firstSlice.beat, prompt);
+        return;
+      }
+
       const isLooped = loopEnabledRef.current || speedTrainerRef.current.enabled;
       const { playStartSec, totalPlaySec } = engine.startTransport({
         score: targetScore,
@@ -2322,6 +2572,7 @@ function usePracticeSession(opts: {
         countInBars: 1,
         playMetronome: metronomeOn,
         metronomeSubdivision,
+        gapClick,
         playGuideNotes: false,
         loop: isLooped,
         onCycleComplete: () => {
@@ -2368,6 +2619,7 @@ function usePracticeSession(opts: {
       clearPreviewTimers,
       effectiveScore,
       finishTake,
+      gapClick,
       getEffectiveLatencyOffsetMs,
       metronomeOn,
       metronomeSubdivision,
@@ -2622,7 +2874,10 @@ function StageBodyContent({
   disabledPlay,
   primaryActionOverride,
   loopEnabled,
+  waitMode,
+  metronomeOn,
   metronomeSubdivision,
+  gapClick,
   speedTrainer,
   mic,
   missedOverride,
@@ -2632,7 +2887,9 @@ function StageBodyContent({
   onTogglePreview,
   onRestart,
   onDisableLoop,
+  onDisableWaitMode,
   onCycleSubdivision,
+  onDisableGapClick,
   onDisableSpeed,
   onClearMissedOverride,
 }: {
@@ -2664,7 +2921,10 @@ function StageBodyContent({
   disabledPlay: boolean;
   primaryActionOverride?: PracticeStageProps["primaryActionOverride"];
   loopEnabled: boolean;
+  waitMode: boolean;
+  metronomeOn: boolean;
   metronomeSubdivision: MetronomeSubdivision;
+  gapClick: GapClickConfig;
   speedTrainer: SpeedTrainerState;
   mic: ReturnType<typeof usePracticeMic>;
   missedOverride: DrumScore | null;
@@ -2674,7 +2934,9 @@ function StageBodyContent({
   onTogglePreview: () => void;
   onRestart: () => void;
   onDisableLoop: () => void;
+  onDisableWaitMode: () => void;
   onCycleSubdivision: () => void;
+  onDisableGapClick: () => void;
   onDisableSpeed: () => void;
   onClearMissedOverride: () => void;
 }) {
@@ -2719,7 +2981,7 @@ function StageBodyContent({
         liveFeedback={session.liveFeedback}
         hideNotation={hideNotation}
         isPlaying={session.isPlaying || session.isPreviewing}
-        continuousLoop={loopEnabled || speedTrainer.enabled}
+        continuousLoop={!waitMode && (loopEnabled || speedTrainer.enabled)}
         idlePrompt={idlePrompt}
         liveStatusPrompt={liveStatusPrompt}
         theme={resolvedTheme}
@@ -2779,7 +3041,10 @@ function StageBodyContent({
             disabledPlay={disabledPlay}
             primaryActionOverride={primaryActionOverride}
             loopEnabled={loopEnabled}
+            waitMode={waitMode}
+            metronomeOn={metronomeOn}
             metronomeSubdivision={metronomeSubdivision}
+            gapClick={gapClick}
             speedTrainer={speedTrainer}
             micActive={mic.micActive}
             hasMissedOverride={missedOverride !== null}
@@ -2787,7 +3052,9 @@ function StageBodyContent({
             onTogglePreview={onTogglePreview}
             onRestart={onRestart}
             onDisableLoop={onDisableLoop}
+            onDisableWaitMode={onDisableWaitMode}
             onCycleSubdivision={onCycleSubdivision}
+            onDisableGapClick={onDisableGapClick}
             onDisableSpeed={onDisableSpeed}
             onToggleMic={() => void mic.toggleMic()}
             onClearMissedOverride={onClearMissedOverride}
@@ -2798,7 +3065,14 @@ function StageBodyContent({
             activeFlashes={session.flashes}
             hideSnare={mic.micActive}
             onTriggerPad={(piece, hand, velocity) =>
-              session.registerHit(piece, "keys", velocity ?? 104, hand)
+              session.registerHit(
+                piece,
+                "keys",
+                velocity ?? 104,
+                hand,
+                undefined,
+                velocity !== undefined,
+              )
             }
           />
         </>
@@ -3072,6 +3346,8 @@ function useStageControlState(opts: {
   const [loopStartBar, setLoopStartBar] = useState(1);
   const [loopEndBar, setLoopEndBar] = useState(score.bars);
   const [loopEnabled, setLoopEnabled] = useState(timedDurationSec > 0);
+  const [waitMode, setWaitMode] = useState(false);
+  const [gapClick, setGapClick] = useState<GapClickConfig>({ ...DEFAULT_GAP_CLICK });
   const [metronomeSubdivision, setMetronomeSubdivision] = useState<MetronomeSubdivision>(() =>
     resolveInitialSubdivision(routineBlock, dailySession, coaching),
   );
@@ -3112,6 +3388,10 @@ function useStageControlState(opts: {
     setLoopEndBar,
     loopEnabled,
     setLoopEnabled,
+    waitMode,
+    setWaitMode,
+    gapClick,
+    setGapClick,
     metronomeSubdivision,
     setMetronomeSubdivision,
     showCountSyllables,
@@ -3134,26 +3414,117 @@ function useStageControlState(opts: {
   };
 }
 
+function buildStageControlActions(opts: {
+  ctrl: ReturnType<typeof useStageControlState>;
+  session: ReturnType<typeof usePracticeSession>;
+  prefs: UserPreferences;
+  scoreBars: number;
+  onBpmChange?: (bpm: number) => void;
+}) {
+  const { ctrl, session, prefs, scoreBars, onBpmChange } = opts;
+
+  const stopIfPlaying = () => {
+    if (session.isPlayingRef.current || session.isPreviewingRef.current) {
+      session.stopPlayback(false);
+    }
+  };
+
+  return {
+    stopIfPlaying,
+    updateBpm: (next: number) => {
+      const bounded = Math.max(40, Math.min(240, next));
+      stopIfPlaying();
+      ctrl.setBpmOverride(bounded);
+      ctrl.setSpeedTrainer((p) => ({ ...p, currentBpm: bounded }));
+      onBpmChange?.(bounded);
+    },
+    practiceMissedBars: (bars: number[]) => {
+      const missed = extractMissedMeasuresScore(ctrl.effectiveScore, bars);
+      ctrl.setMissedOverride(missed);
+      ctrl.setLoopStartBar(1);
+      ctrl.setLoopEndBar(missed.bars);
+      session.setLastResult(null);
+    },
+    applyCalibration: (hintMs: number, key: number) => {
+      const baseLatencyMs = session.lastResult?.appliedBaseLatencyMs ?? prefs.latencyOffsetMs;
+      const nextLatency = Math.max(-250, Math.min(400, baseLatencyMs + hintMs));
+      updatePreferences({ latencyOffsetMs: nextLatency });
+      session.setAppliedCalibKey(key);
+    },
+    toggleCountSyllables: () => {
+      const next = !ctrl.showCountSyllables;
+      ctrl.setCountSyllablesOverride(next);
+      updatePreferences({ showCountSyllables: next });
+    },
+    toggleLoop: (v: boolean) => {
+      stopIfPlaying();
+      ctrl.setLoopEnabled(v);
+    },
+    toggleWaitMode: (v: boolean) => {
+      stopIfPlaying();
+      ctrl.setWaitMode(v);
+      if (v) ctrl.setSpeedTrainer((prev) => ({ ...prev, enabled: false }));
+      else session.stageRef.current?.setBeat(null, null);
+    },
+    changeSubdivision: (sub: MetronomeSubdivision) => {
+      stopIfPlaying();
+      ctrl.setMetronomeSubdivision(sub);
+    },
+    cycleSubdivision: () => {
+      stopIfPlaying();
+      const order: MetronomeSubdivision[] = [1, 2, 3, 4];
+      const idx = order.indexOf(ctrl.metronomeSubdivision);
+      ctrl.setMetronomeSubdivision(order[(idx + 1) % order.length] ?? 1);
+    },
+    changeGapClick: (patch: Partial<GapClickConfig>) => {
+      stopIfPlaying();
+      ctrl.setGapClick((prev) => clampGapClickConfig(patch, prev));
+    },
+    toggleSpeed: (v: boolean) => {
+      stopIfPlaying();
+      if (v) ctrl.setWaitMode(false);
+      ctrl.setSpeedTrainer((prev) => ({
+        ...prev,
+        enabled: v,
+        currentBpm: ctrl.bpm,
+        cleanBarsStreak: 0,
+      }));
+    },
+    changeStartBar: (bar: number) => {
+      stopIfPlaying();
+      ctrl.setLoopStartBar(Math.max(1, Math.min(ctrl.clampedEndBar, bar)));
+    },
+    changeEndBar: (bar: number) => {
+      stopIfPlaying();
+      ctrl.setLoopEndBar(Math.max(ctrl.clampedStartBar, Math.min(ctrl.activeScore.bars, bar)));
+    },
+    clearMissedOverride: () => {
+      stopIfPlaying();
+      ctrl.setMissedOverride(null);
+      ctrl.setLoopStartBar(1);
+      ctrl.setLoopEndBar(scoreBars);
+    },
+  };
+}
+
 function StageDialogs({
   ctrl,
+  actions,
   prefs,
   inputLane,
   mic,
   routineBlock,
   dailySession,
   coaching,
-  stopIfPlaying,
-  updateBpm,
 }: {
   ctrl: ReturnType<typeof useStageControlState>;
+  actions: ReturnType<typeof buildStageControlActions>;
   prefs: UserPreferences;
   inputLane: InputLane;
   mic: ReturnType<typeof usePracticeMic>;
   routineBlock?: RoutineBlockConfig;
   dailySession?: DailySessionStageConfig;
   coaching?: LessonCoaching;
-  stopIfPlaying: () => void;
-  updateBpm: (bpm: number) => void;
 }) {
   return (
     <>
@@ -3163,13 +3534,11 @@ function StageDialogs({
         bpm={ctrl.bpm}
         prefs={prefs}
         showCountSyllables={ctrl.showCountSyllables}
-        onToggleCountSyllables={() => {
-          const next = !ctrl.showCountSyllables;
-          ctrl.setCountSyllablesOverride(next);
-          updatePreferences({ showCountSyllables: next });
-        }}
+        onToggleCountSyllables={actions.toggleCountSyllables}
         loopEnabled={ctrl.loopEnabled}
+        waitMode={ctrl.waitMode}
         metronomeSubdivision={ctrl.metronomeSubdivision}
+        gapClick={ctrl.gapClick}
         speedTrainer={ctrl.speedTrainer}
         activeScoreBars={ctrl.activeScore.bars}
         clampedStartBar={ctrl.clampedStartBar}
@@ -3180,32 +3549,14 @@ function StageDialogs({
         micLevelSource={mic.micLevelSource}
         micError={mic.micError}
         playAlongSelfCheck={ctrl.playAlongSelfCheck}
-        onUpdateBpm={updateBpm}
-        onToggleLoop={(v) => {
-          stopIfPlaying();
-          ctrl.setLoopEnabled(v);
-        }}
-        onChangeSubdivision={(sub) => {
-          stopIfPlaying();
-          ctrl.setMetronomeSubdivision(sub);
-        }}
-        onToggleSpeed={(v) => {
-          stopIfPlaying();
-          ctrl.setSpeedTrainer((prev) => ({
-            ...prev,
-            enabled: v,
-            currentBpm: ctrl.bpm,
-            cleanBarsStreak: 0,
-          }));
-        }}
-        onChangeStartBar={(bar) => {
-          stopIfPlaying();
-          ctrl.setLoopStartBar(Math.max(1, Math.min(ctrl.clampedEndBar, bar)));
-        }}
-        onChangeEndBar={(bar) => {
-          stopIfPlaying();
-          ctrl.setLoopEndBar(Math.max(ctrl.clampedStartBar, Math.min(ctrl.activeScore.bars, bar)));
-        }}
+        onUpdateBpm={actions.updateBpm}
+        onToggleLoop={actions.toggleLoop}
+        onToggleWaitMode={actions.toggleWaitMode}
+        onChangeSubdivision={actions.changeSubdivision}
+        onChangeGapClick={actions.changeGapClick}
+        onToggleSpeed={actions.toggleSpeed}
+        onChangeStartBar={actions.changeStartBar}
+        onChangeEndBar={actions.changeEndBar}
         onSelectInputMode={(nextMode) => void mic.selectInputMode(nextMode)}
         onChangeMicThreshold={mic.setMicThreshold}
         onChangeMicRefractory={mic.setMicRefractory}
@@ -3278,6 +3629,8 @@ function PracticeStageInner({
     prefs,
     isWholeScore: ctrl.isWholeScore,
     loopEnabled: ctrl.loopEnabled,
+    waitMode: ctrl.waitMode,
+    gapClick: ctrl.gapClick,
     speedTrainer: ctrl.speedTrainer,
     metronomeOn: ctrl.metronomeOn,
     metronomeSubdivision: ctrl.metronomeSubdivision,
@@ -3348,19 +3701,13 @@ function PracticeStageInner({
     onEnterTransition: flow.handleEnterTransition,
   });
 
-  const stopIfPlaying = () => {
-    if (session.isPlayingRef.current || session.isPreviewingRef.current) {
-      session.stopPlayback(false);
-    }
-  };
-
-  const updateBpm = (next: number) => {
-    const bounded = Math.max(40, Math.min(240, next));
-    stopIfPlaying();
-    ctrl.setBpmOverride(bounded);
-    ctrl.setSpeedTrainer((p) => ({ ...p, currentBpm: bounded }));
-    onBpmChange?.(bounded);
-  };
+  const actions = buildStageControlActions({
+    ctrl,
+    session,
+    prefs,
+    scoreBars: score.bars,
+    onBpmChange,
+  });
 
   const idlePrompt: React.ReactNode = idlePromptOverride ?? (
     <StageIdlePrompt
@@ -3385,7 +3732,7 @@ function PracticeStageInner({
         onBack={onBack}
         topBarExtra={topBarExtra}
         onStopBeforeBack={() => session.stopPlayback(false)}
-        onUpdateBpm={updateBpm}
+        onUpdateBpm={actions.updateBpm}
         onOpenCustomize={() => ctrl.setCustomizeOpen(true)}
         onToggleMetronome={() => ctrl.setMetronomeOn((v) => !v)}
       />
@@ -3419,23 +3766,15 @@ function PracticeStageInner({
         disabledPlay={disabledPlay}
         primaryActionOverride={primaryActionOverride}
         loopEnabled={ctrl.loopEnabled}
+        waitMode={ctrl.waitMode}
+        metronomeOn={ctrl.metronomeOn}
         metronomeSubdivision={ctrl.metronomeSubdivision}
+        gapClick={ctrl.gapClick}
         speedTrainer={ctrl.speedTrainer}
         mic={mic}
         missedOverride={ctrl.missedOverride}
-        onPracticeMissedBars={(bars) => {
-          const missed = extractMissedMeasuresScore(ctrl.effectiveScore, bars);
-          ctrl.setMissedOverride(missed);
-          ctrl.setLoopStartBar(1);
-          ctrl.setLoopEndBar(missed.bars);
-          session.setLastResult(null);
-        }}
-        onApplyCalibration={(hintMs, key) => {
-          const baseLatencyMs = session.lastResult?.appliedBaseLatencyMs ?? prefs.latencyOffsetMs;
-          const nextLatency = Math.max(-250, Math.min(400, baseLatencyMs + hintMs));
-          updatePreferences({ latencyOffsetMs: nextLatency });
-          session.setAppliedCalibKey(key);
-        }}
+        onPracticeMissedBars={actions.practiceMissedBars}
+        onApplyCalibration={actions.applyCalibration}
         onPlayOrStop={() =>
           session.isPlaying ? flow.handleStopRequest() : startPlaybackWithMic()
         }
@@ -3443,38 +3782,23 @@ function PracticeStageInner({
           session.isPreviewing ? session.stopPreview() : session.startPreview()
         }
         onRestart={flow.handleRestart}
-        onDisableLoop={() => {
-          stopIfPlaying();
-          ctrl.setLoopEnabled(false);
-        }}
-        onCycleSubdivision={() => {
-          stopIfPlaying();
-          const order: MetronomeSubdivision[] = [1, 2, 3, 4];
-          const idx = order.indexOf(ctrl.metronomeSubdivision);
-          ctrl.setMetronomeSubdivision(order[(idx + 1) % order.length] ?? 1);
-        }}
-        onDisableSpeed={() => {
-          stopIfPlaying();
-          ctrl.setSpeedTrainer((prev) => ({ ...prev, enabled: false }));
-        }}
-        onClearMissedOverride={() => {
-          stopIfPlaying();
-          ctrl.setMissedOverride(null);
-          ctrl.setLoopStartBar(1);
-          ctrl.setLoopEndBar(score.bars);
-        }}
+        onDisableLoop={() => actions.toggleLoop(false)}
+        onDisableWaitMode={() => actions.toggleWaitMode(false)}
+        onCycleSubdivision={actions.cycleSubdivision}
+        onDisableGapClick={() => actions.changeGapClick({ enabled: false })}
+        onDisableSpeed={() => actions.toggleSpeed(false)}
+        onClearMissedOverride={actions.clearMissedOverride}
       />
 
       <StageDialogs
         ctrl={ctrl}
+        actions={actions}
         prefs={prefs}
         inputLane={session.inputLane}
         mic={mic}
         routineBlock={routineBlock}
         dailySession={dailySession}
         coaching={coaching}
-        stopIfPlaying={stopIfPlaying}
-        updateBpm={updateBpm}
       />
     </div>
   );

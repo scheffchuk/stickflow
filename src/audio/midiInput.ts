@@ -1,4 +1,13 @@
 import {
+  clampMidiHygieneConfig,
+  createMidiHygieneState,
+  DEFAULT_MIDI_HYGIENE,
+  processMidiMessage,
+  type MidiAcceptedHit,
+  type MidiHygieneConfig,
+  type MidiMonitorEvent,
+} from "@/domain/midiHygiene";
+import {
   MIDI_PRESETS,
   type DrumPiece,
   type Hand,
@@ -12,14 +21,6 @@ export interface MidiDeviceInfo {
   manufacturer: string;
 }
 
-interface MidiHitPayload {
-  noteNumber: number;
-  velocity: number;
-  piece: DrumPiece;
-  hand?: Hand;
-  receivedAtMs: number;
-}
-
 export type MidiHandMap = Record<number, Hand>;
 
 export const DEFAULT_MIDI_HAND_MAP: MidiHandMap = {
@@ -28,17 +29,24 @@ export const DEFAULT_MIDI_HAND_MAP: MidiHandMap = {
   40: "L",
 };
 
-type HitListener = (payload: MidiHitPayload) => void;
+type HitListener = (payload: MidiAcceptedHit) => void;
 type LearnListener = (noteNumber: number) => void;
 type DevicesListener = (devices: MidiDeviceInfo[]) => void;
+type MonitorListener = (event: MidiMonitorEvent, hiHatCcValue: number | null) => void;
+
+const MAX_MONITOR_EVENTS = 12;
 
 export class MidiInputManager {
   private access: MIDIAccess | null = null;
   private midiMap: MidiMap = { ...MIDI_PRESETS.gm.map };
   private handMap: MidiHandMap = { ...DEFAULT_MIDI_HAND_MAP };
+  private hygiene: MidiHygieneConfig = { ...DEFAULT_MIDI_HYGIENE };
+  private hygieneState = createMidiHygieneState();
+  private recentMonitorEvents: MidiMonitorEvent[] = [];
   private hitListeners = new Set<HitListener>();
   private learnListener: LearnListener | null = null;
   private devicesListeners = new Set<DevicesListener>();
+  private monitorListeners = new Set<MonitorListener>();
 
   isSupported(): boolean {
     return typeof navigator !== "undefined" && typeof navigator.requestMIDIAccess === "function";
@@ -77,6 +85,22 @@ export class MidiInputManager {
     this.handMap = { ...DEFAULT_MIDI_HAND_MAP, ...handMap };
   }
 
+  hydrateHygiene(patch: Partial<MidiHygieneConfig>): void {
+    this.hygiene = clampMidiHygieneConfig(patch, this.hygiene);
+  }
+
+  getHiHatCcValue(): number | null {
+    return this.hygieneState.hiHatCcValue;
+  }
+
+  getRecentMonitorEvents(): readonly MidiMonitorEvent[] {
+    return this.recentMonitorEvents;
+  }
+
+  clearMonitorEvents(): void {
+    this.recentMonitorEvents = [];
+  }
+
   setPreset(preset: MidiPresetId): void {
     this.midiMap = { ...MIDI_PRESETS[preset].map };
   }
@@ -89,14 +113,6 @@ export class MidiInputManager {
     this.handMap = { ...this.handMap, [noteNumber]: hand };
   }
 
-  getMapping(): MidiMap {
-    return { ...this.midiMap };
-  }
-
-  getHandMapping(): MidiHandMap {
-    return { ...this.handMap };
-  }
-
   onHit(listener: HitListener): () => void {
     this.hitListeners.add(listener);
     return () => this.hitListeners.delete(listener);
@@ -105,6 +121,11 @@ export class MidiInputManager {
   onDevicesChange(listener: DevicesListener): () => void {
     this.devicesListeners.add(listener);
     return () => this.devicesListeners.delete(listener);
+  }
+
+  onMonitorEvent(listener: MonitorListener): () => void {
+    this.monitorListeners.add(listener);
+    return () => this.monitorListeners.delete(listener);
   }
 
   startMidiLearn(callback: LearnListener): () => void {
@@ -126,27 +147,39 @@ export class MidiInputManager {
         const data = event.data;
         if (!data || data.length < 3) return;
         const status = data[0] ?? 0;
-        const noteNumber = data[1] ?? 0;
-        const velocity = data[2] ?? 0;
-        const isNoteOn = (status & 0xf0) === 0x90 && velocity > 0;
-        if (!isNoteOn) return;
+        const data1 = data[1] ?? 0;
+        const data2 = data[2] ?? 0;
+        const isNoteOn = (status & 0xf0) === 0x90 && data2 > 0;
 
-        if (this.learnListener) {
+        if (this.learnListener && isNoteOn) {
           const cb = this.learnListener;
           this.learnListener = null;
-          cb(noteNumber);
+          cb(data1);
           return;
         }
 
-        const piece = this.midiMap[noteNumber] ?? "snare";
-        const payload: MidiHitPayload = {
-          noteNumber,
-          velocity,
-          piece,
-          hand: this.handMap[noteNumber],
-          receivedAtMs: performance.now(),
-        };
-        for (const listener of this.hitListeners) listener(payload);
+        const result = processMidiMessage(
+          this.hygieneState,
+          { status, data1, data2, timestampMs: performance.now() },
+          this.hygiene,
+          this.midiMap,
+          this.handMap,
+        );
+        this.hygieneState = result.nextState;
+
+        if (result.monitorEvent) {
+          this.recentMonitorEvents = [result.monitorEvent, ...this.recentMonitorEvents].slice(
+            0,
+            MAX_MONITOR_EVENTS,
+          );
+          for (const listener of this.monitorListeners) {
+            listener(result.monitorEvent, this.hygieneState.hiHatCcValue);
+          }
+        }
+
+        if (result.hit) {
+          for (const listener of this.hitListeners) listener(result.hit);
+        }
       };
     }
   }

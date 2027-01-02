@@ -3,10 +3,12 @@ import {
   beatToSeconds,
   beatsPerMeasure,
   getBarMetronomeTicks,
+  isGapClickBarMuted,
   totalBeats,
   type DrumNote,
   type DrumPiece,
   type DrumScore,
+  type GapClickConfig,
 } from "@/domain/score";
 
 type VelocityLayer = "soft" | "med" | "hard";
@@ -226,6 +228,7 @@ export interface TransportScheduleOptions {
   playGuideNotes: boolean;
   loop: boolean;
   muteClickRange?: { startBeat: number; endBeat: number };
+  gapClick?: GapClickConfig;
   onComplete?: () => void;
   onCycleComplete?: (cycleIndex: number) => void;
   onGuideHit?: (note: DrumNote, whenSec: number) => void;
@@ -406,11 +409,14 @@ export class DrumAudioEngine {
 
         const beatInCycle = ((beat % scoreBeats) + scoreBeats) % scoreBeats;
         const isCountIn = nextBarIdx < 0;
-        const isMuted =
+        const isRangeMuted =
           !isCountIn &&
           opts.muteClickRange &&
           beatInCycle >= opts.muteClickRange.startBeat &&
           beatInCycle < opts.muteClickRange.endBeat;
+        const isGapMuted =
+          !isCountIn && opts.gapClick ? isGapClickBarMuted(nextBarIdx, opts.gapClick) : false;
+        const isMuted = Boolean(isRangeMuted || isGapMuted);
 
         if (opts.playMetronome && !isMuted) {
           if (tick.kind === "sub") {

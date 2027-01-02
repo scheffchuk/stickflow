@@ -15,6 +15,7 @@ import {
   type UserProgressSnapshot,
 } from "@/domain/gamification";
 import type { PerformanceResult, TimingPreset } from "@/domain/grader";
+import { DEFAULT_MIDI_HYGIENE } from "@/domain/midiHygiene";
 import { DEFAULT_MIC_REFRACTORY_MS, DEFAULT_MIC_THRESHOLD } from "@/domain/onsetDetection";
 import type { DrumScore, InputLane, MidiMap, MidiPresetId } from "@/domain/score";
 
@@ -45,6 +46,10 @@ export interface UserPreferences {
   midiPreset: MidiPresetId;
   customMidiMap: MidiMap;
   midiHandMap: MidiHandMap;
+  midiRetriggerMaskMs: number;
+  midiMinVelocity: number;
+  midiHiHatCcEnabled: boolean;
+  midiHiHatClosedThreshold: number;
   micThreshold: number;
   micThresholdVersion?: number;
   micRefractoryMs: number;
@@ -117,6 +122,10 @@ function createInitialState(): LocalStoreState {
       midiPreset: "gm",
       customMidiMap: {},
       midiHandMap: { ...DEFAULT_MIDI_HAND_MAP },
+      midiRetriggerMaskMs: DEFAULT_MIDI_HYGIENE.retriggerMaskMs,
+      midiMinVelocity: DEFAULT_MIDI_HYGIENE.minVelocity,
+      midiHiHatCcEnabled: DEFAULT_MIDI_HYGIENE.hiHatCcEnabled,
+      midiHiHatClosedThreshold: DEFAULT_MIDI_HYGIENE.hiHatClosedThreshold,
       micThreshold: DEFAULT_MIC_THRESHOLD,
       micThresholdVersion: MIC_THRESHOLD_VERSION,
       micRefractoryMs: DEFAULT_MIC_REFRACTORY_MS,
@@ -210,6 +219,12 @@ export function hydrateLocalStore(): LocalStoreState {
       cachedState.preferences.customMidiMap,
       cachedState.preferences.midiHandMap,
     );
+    getMidiInputManager().hydrateHygiene({
+      retriggerMaskMs: cachedState.preferences.midiRetriggerMaskMs,
+      minVelocity: cachedState.preferences.midiMinVelocity,
+      hiHatCcEnabled: cachedState.preferences.midiHiHatCcEnabled,
+      hiHatClosedThreshold: cachedState.preferences.midiHiHatClosedThreshold,
+    });
   } catch {
     cachedState = createInitialState();
   }
@@ -247,6 +262,19 @@ export function updatePreferences(patch: Partial<UserPreferences>): void {
       nextPrefs.customMidiMap,
       nextPrefs.midiHandMap,
     );
+  }
+  if (
+    patch.midiRetriggerMaskMs !== undefined ||
+    patch.midiMinVelocity !== undefined ||
+    patch.midiHiHatCcEnabled !== undefined ||
+    patch.midiHiHatClosedThreshold !== undefined
+  ) {
+    getMidiInputManager().hydrateHygiene({
+      retriggerMaskMs: nextPrefs.midiRetriggerMaskMs,
+      minVelocity: nextPrefs.midiMinVelocity,
+      hiHatCcEnabled: nextPrefs.midiHiHatCcEnabled,
+      hiHatClosedThreshold: nextPrefs.midiHiHatClosedThreshold,
+    });
   }
   persist({
     ...curr,

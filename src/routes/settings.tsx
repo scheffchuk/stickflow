@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsItem } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TIMING_WINDOWS_MS, type TimingPreset } from "@/domain/grader";
+import type { MidiMonitorEvent } from "@/domain/midiHygiene";
 import {
   DRUM_PIECES,
   MIDI_PRESETS,
@@ -354,6 +355,170 @@ function PreferencesSection({
   );
 }
 
+function formatMonitorStatus(status: MidiMonitorEvent["status"]): {
+  label: string;
+  color: "emerald" | "amber" | "red" | "gray";
+} {
+  switch (status) {
+    case "accepted":
+      return { label: "Hit", color: "emerald" };
+    case "suppressed-retrigger":
+      return { label: "Bounce", color: "red" };
+    case "suppressed-velocity":
+      return { label: "Too soft", color: "amber" };
+    case "cc-update":
+      return { label: "CC4", color: "gray" };
+  }
+}
+
+function MidiHygieneAndMonitorPanel({ prefs }: { prefs: UserPreferences }) {
+  const shape = useShape();
+  const [monitorEvents, setMonitorEvents] = useState<readonly MidiMonitorEvent[]>(() =>
+    getMidiInputManager().getRecentMonitorEvents(),
+  );
+  const [hiHatCc, setHiHatCc] = useState<number | null>(() =>
+    getMidiInputManager().getHiHatCcValue(),
+  );
+
+  useEffect(() => {
+    const midi = getMidiInputManager();
+    return midi.onMonitorEvent((event, ccVal) => {
+      setHiHatCc(ccVal);
+      setMonitorEvents((prev) => [event, ...prev].slice(0, 8));
+    });
+  }, []);
+
+  const hiHatPedalState =
+    hiHatCc === null
+      ? "Waiting for CC4"
+      : hiHatCc >= prefs.midiHiHatClosedThreshold
+        ? `Closed (${hiHatCc})`
+        : `Open (${hiHatCc})`;
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className={cn("flex flex-col gap-4 bg-hover p-4", shape.container)}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className={cn(typeClass("subtitle"), "text-foreground")}>
+            Trigger hygiene & hi-hat pedal
+          </span>
+          <Badge color={hiHatCc === null ? "gray" : "emerald"} variant="ghost" size="compact">
+            <span className="tabular-nums">{hiHatPedalState}</span>
+          </Badge>
+        </div>
+
+        <Slider
+          label="Retrigger mask"
+          value={prefs.midiRetriggerMaskMs}
+          min={0}
+          max={80}
+          step={5}
+          formatValue={(v) => (v === 0 ? "Off" : `${v} ms`)}
+          onChange={(next) => {
+            if (typeof next === "number") updatePreferences({ midiRetriggerMaskMs: next });
+          }}
+        />
+
+        <Slider
+          label="Minimum velocity"
+          value={prefs.midiMinVelocity}
+          min={1}
+          max={64}
+          step={1}
+          formatValue={(v) => String(v)}
+          onChange={(next) => {
+            if (typeof next === "number") updatePreferences({ midiMinVelocity: next });
+          }}
+        />
+
+        <Switch
+          label="Resolve open/closed hi-hat via CC4 pedal"
+          checked={prefs.midiHiHatCcEnabled}
+          onToggle={() =>
+            updatePreferences({ midiHiHatCcEnabled: !prefs.midiHiHatCcEnabled })
+          }
+        />
+
+        {prefs.midiHiHatCcEnabled ? (
+          <Slider
+            label="Hi-hat closed threshold"
+            value={prefs.midiHiHatClosedThreshold}
+            min={10}
+            max={120}
+            step={2}
+            formatValue={(v) => `CC ${v}`}
+            onChange={(next) => {
+              if (typeof next === "number") {
+                updatePreferences({ midiHiHatClosedThreshold: next });
+              }
+            }}
+          />
+        ) : null}
+      </div>
+
+      <div className={cn("flex flex-col gap-3 bg-hover p-4", shape.container)}>
+        <div className="flex items-center justify-between gap-2">
+          <span className={cn(typeClass("subtitle"), "text-foreground")}>
+            Live MIDI monitor
+          </span>
+          {monitorEvents.length > 0 ? (
+            <Button
+              size="compact"
+              variant="ghost"
+              onClick={() => {
+                getMidiInputManager().clearMonitorEvents();
+                setMonitorEvents([]);
+              }}
+            >
+              Clear
+            </Button>
+          ) : null}
+        </div>
+
+        {monitorEvents.length === 0 ? (
+          <p className={cn(typeClass("caption"), "text-pretty text-muted-foreground")}>
+            Strike any pad or press your hi-hat pedal to inspect raw MIDI notes, velocity, CC4
+            values, and bounce suppression.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {monitorEvents.map((ev) => {
+              const badge = formatMonitorStatus(ev.status);
+              const pieceLabel = ev.resolvedPiece ? DRUM_PIECES[ev.resolvedPiece].label : "—";
+              return (
+                <div
+                  key={ev.id}
+                  className={cn(
+                    "flex items-center justify-between gap-2 bg-surface-3 px-2.5 py-1.5",
+                    shape.bg,
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <code className={cn(typeClass("micro"), "shrink-0 font-mono text-foreground")}>
+                      {ev.kind === "cc4" ? `CC4 ${ev.ccValue}` : `N${ev.noteNumber} v${ev.velocity}`}
+                    </code>
+                    <span className={cn(typeClass("caption"), "truncate text-muted-foreground")}>
+                      {pieceLabel}
+                    </span>
+                    {ev.status === "suppressed-retrigger" && ev.deltaFromLastMs !== undefined ? (
+                      <span className={cn(typeClass("micro"), "shrink-0 tabular-nums text-muted-foreground")}>
+                        {ev.deltaFromLastMs}ms
+                      </span>
+                    ) : null}
+                  </div>
+                  <Badge color={badge.color} variant="ghost" size="compact">
+                    {badge.label}
+                  </Badge>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
   const shape = useShape();
   const [midiDevices, setMidiDevices] = useState<MidiDeviceInfo[]>(() =>
@@ -497,6 +662,8 @@ function MidiConfigSection({ prefs }: { prefs: UserPreferences }) {
           </Button>
         </div>
       </div>
+
+      <MidiHygieneAndMonitorPanel prefs={prefs} />
 
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">

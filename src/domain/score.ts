@@ -520,3 +520,37 @@ export function normalizePieceForComparison(piece: DrumPiece): DrumPiece {
   if (piece === "ride-bell") return "ride";
   return piece;
 }
+
+export interface GapClickConfig {
+  enabled: boolean;
+  playBars: number;
+  muteBars: number;
+}
+
+export const DEFAULT_GAP_CLICK: GapClickConfig = {
+  enabled: false,
+  playBars: 3,
+  muteBars: 1,
+};
+
+export function clampGapClickConfig(
+  patch: Partial<GapClickConfig>,
+  base: GapClickConfig = DEFAULT_GAP_CLICK,
+): GapClickConfig {
+  const playRaw = patch.playBars ?? base.playBars;
+  const muteRaw = patch.muteBars ?? base.muteBars;
+  return {
+    enabled: patch.enabled ?? base.enabled,
+    playBars: Math.max(1, Math.min(8, Math.round(playRaw))),
+    muteBars: Math.max(1, Math.min(4, Math.round(muteRaw))),
+  };
+}
+
+export function isGapClickBarMuted(barIndex: number, config: GapClickConfig): boolean {
+  if (!config.enabled || barIndex < 0) return false;
+  const playBars = Math.max(1, Math.round(config.playBars));
+  const muteBars = Math.max(0, Math.round(config.muteBars));
+  if (muteBars <= 0) return false;
+  const cycle = playBars + muteBars;
+  return barIndex % cycle >= playBars;
+}

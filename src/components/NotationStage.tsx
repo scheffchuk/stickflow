@@ -12,7 +12,7 @@ import {
   type EngravedEvent,
   type PlayheadAnchor,
 } from "@/domain/engraving";
-import type { NoteEvaluation, NoteVerdictKind } from "@/domain/grader";
+import type { DynamicVerdictKind, NoteEvaluation, NoteVerdictKind } from "@/domain/grader";
 import {
   beatsPerMeasure,
   DRUM_PIECES,
@@ -23,6 +23,7 @@ import {
 
 export interface LiveFeedbackBanner {
   verdict: NoteVerdictKind;
+  dynamicVerdict?: DynamicVerdictKind;
   offsetMs: number | null;
   pieceLabel: string;
   labelOverride?: string;
@@ -644,6 +645,12 @@ function formatVerdictLabel(verdict: NoteVerdictKind): string {
   }
 }
 
+function formatDynamicCue(dynamicVerdict?: DynamicVerdictKind): string {
+  if (dynamicVerdict === "too-soft") return " · Too soft";
+  if (dynamicVerdict === "too-loud") return " · Too loud";
+  return "";
+}
+
 function LiveFeedbackPill({
   liveFeedback,
   playheadVisualX,
@@ -653,11 +660,17 @@ function LiveFeedbackPill({
   playheadVisualX: number;
   effectiveTheme: "dark" | "light";
 }) {
-  const color = verdictHex(liveFeedback.verdict, effectiveTheme);
+  const hasDynamicIssue =
+    liveFeedback.dynamicVerdict === "too-soft" || liveFeedback.dynamicVerdict === "too-loud";
+  const color =
+    hasDynamicIssue && liveFeedback.verdict === "perfect"
+      ? verdictHex("late", effectiveTheme)
+      : verdictHex(liveFeedback.verdict, effectiveTheme);
   const offsetText =
     liveFeedback.offsetMs !== null
       ? ` ${liveFeedback.offsetMs >= 0 ? "+" : ""}${liveFeedback.offsetMs}ms`
       : "";
+  const dynamicText = formatDynamicCue(liveFeedback.dynamicVerdict);
 
   return (
     <div
@@ -675,6 +688,7 @@ function LiveFeedbackPill({
     >
       {liveFeedback.labelOverride ?? formatVerdictLabel(liveFeedback.verdict)}
       {offsetText}
+      {dynamicText}
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
 } from "@/domain/generators";
 import {
   advanceSpeedTrainer,
+  classifySingleHit,
   describeUnmatchedHitOffset,
   gradeDropoutRun,
   gradePerformance,
@@ -34,10 +35,13 @@ import { buildRudimentScore, PAS_40_RUDIMENTS } from "@/domain/rudiments";
 import {
   beatToSeconds,
   buildPreviewSampleScore,
+  clampGapClickConfig,
   extractMissedMeasuresScore,
   getBarMetronomeTicks,
+  isGapClickBarMuted,
   sliceScoreMeasures,
   totalBeats,
+  type DrumScore,
   type TimeSignature,
 } from "@/domain/score";
 import { evaluatePlacementAdvancement } from "@/storage/progressStore";
@@ -365,6 +369,76 @@ describe("Timing Grader, Dropout, and Speed Trainer", () => {
     const r3 = advanceSpeedTrainer({ ...r2.next, cleanBarsStreak: 1 }, 78);
     expect(r3.bumped).toBe(false);
     expect(r3.next.cleanBarsStreak).toBe(0);
+  });
+
+  it("grades per-note accent and ghost dynamics on velocity-sensitive input only", () => {
+    const dynamicScore: DrumScore = {
+      id: "test-dynamics",
+      title: "Accent & Ghost Test",
+      mode: "snare",
+      timeSignature: { beats: 4, beatValue: 4 },
+      bars: 1,
+      bpm: 100,
+      notes: [
+        { id: "d1", beat: 0, duration: 1, piece: "snare", accent: true },
+        { id: "d2", beat: 1, duration: 1, piece: "snare-ghost", ghost: true },
+        { id: "d3", beat: 2, duration: 1, piece: "snare" },
+        { id: "d4", beat: 3, duration: 1, piece: "snare", accent: true },
+      ],
+    };
+
+    const midiHits: HitEvent[] = [
+      { timeSec: beatToSeconds(0, 100), piece: "snare", velocity: 112, inputLane: "midi" },
+      { timeSec: beatToSeconds(1, 100), piece: "snare", velocity: 98, inputLane: "midi" },
+      { timeSec: beatToSeconds(2, 100), piece: "snare", velocity: 84, inputLane: "midi" },
+      { timeSec: beatToSeconds(3, 100), piece: "snare", velocity: 65, inputLane: "midi" },
+    ];
+
+    const liveGhost = classifySingleHit(dynamicScore, midiHits[1]!, {
+      bpm: 100,
+      preset: "normal",
+    });
+    expect(liveGhost?.verdict).toBe("perfect");
+    expect(liveGhost?.dynamicVerdict).toBe("too-loud");
+
+    const midiRes = gradePerformance(dynamicScore, midiHits, {
+      preset: "normal",
+      inputLane: "midi",
+    });
+    expect(midiRes.accuracy).toBe(100);
+    expect(midiRes.dynamicTargetCount).toBe(3);
+    expect(midiRes.dynamicIssueCount).toBe(2);
+    expect(midiRes.dynamicAccuracyPct).toBe(33);
+    expect(midiRes.evaluations.map((e) => e.dynamicVerdict)).toEqual([
+      "ok",
+      "too-loud",
+      undefined,
+      "too-soft",
+    ]);
+
+    const keyHits: HitEvent[] = midiHits.map((h) => ({ ...h, inputLane: "keys" }));
+    const keyRes = gradePerformance(dynamicScore, keyHits, {
+      preset: "normal",
+      inputLane: "keys",
+    });
+    expect(keyRes.dynamicTargetCount).toBe(0);
+    expect(keyRes.dynamicAccuracyPct).toBeNull();
+  });
+
+  it("computes Gap Click bar muting cycle and keeps negative count-in indices unmuted", () => {
+    const cfg = clampGapClickConfig({ enabled: true, playBars: 3, muteBars: 1 });
+    expect(isGapClickBarMuted(-1, cfg)).toBe(false);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((bar) => isGapClickBarMuted(bar, cfg))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(isGapClickBarMuted(3, { ...cfg, enabled: false })).toBe(false);
   });
 });
 

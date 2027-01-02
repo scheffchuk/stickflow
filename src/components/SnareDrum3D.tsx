@@ -215,7 +215,7 @@ export function SnareDrum3D({
         aria-label="Hit snare left hand"
         onPointerDown={(e) => triggerSurfaceHit(e, "L")}
         onClick={(e) => {
-          if (e.detail === 0) onTriggerPad("snare", "L", 104);
+          if (e.detail === 0) onTriggerPad("snare", "L");
         }}
         className={cn(
           "absolute left-[14%] top-[10%] h-[74%] w-[36%] cursor-pointer touch-none bg-transparent",
@@ -226,7 +226,7 @@ export function SnareDrum3D({
         aria-label="Hit snare right hand"
         onPointerDown={(e) => triggerSurfaceHit(e, "R")}
         onClick={(e) => {
-          if (e.detail === 0) onTriggerPad("snare", "R", 104);
+          if (e.detail === 0) onTriggerPad("snare", "R");
         }}
         className={cn(
           "absolute right-[14%] top-[10%] h-[74%] w-[36%] cursor-pointer touch-none bg-transparent",

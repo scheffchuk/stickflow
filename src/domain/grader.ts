@@ -57,12 +57,18 @@ export type NoteVerdictKind =
   | "wrong-piece"
   | "miss";
 
+export type DynamicVerdictKind = "ok" | "too-soft" | "too-loud";
+
+const ACCENT_MIN_VELOCITY = 92;
+const GHOST_MAX_VELOCITY = 66;
+
 export interface HitEvent {
   timeSec: number;
   piece: DrumPiece;
   hand?: Hand;
   velocity: number;
   inputLane: InputLane;
+  velocitySensitive?: boolean;
 }
 
 export interface NoteEvaluation {
@@ -72,9 +78,26 @@ export interface NoteEvaluation {
   expectedPiece: DrumPiece;
   expectedHand?: Hand;
   verdict: NoteVerdictKind;
+  dynamicVerdict?: DynamicVerdictKind;
   offsetMs: number | null;
   playedPiece?: DrumPiece;
   playedHand?: Hand;
+}
+
+function evaluateNoteDynamic(
+  note: { accent?: boolean; ghost?: boolean; piece: DrumPiece },
+  hit: Pick<HitEvent, "velocity" | "inputLane" | "velocitySensitive">,
+): DynamicVerdictKind | undefined {
+  const hasDynamics = hit.velocitySensitive ?? hit.inputLane === "midi";
+  if (!hasDynamics || !Number.isFinite(hit.velocity)) return undefined;
+  const isGhost = Boolean(note.ghost || note.piece === "snare-ghost");
+  if (note.accent) {
+    return hit.velocity >= ACCENT_MIN_VELOCITY ? "ok" : "too-soft";
+  }
+  if (isGhost) {
+    return hit.velocity <= GHOST_MAX_VELOCITY ? "ok" : "too-loud";
+  }
+  return undefined;
 }
 
 export type TakeGrade = "S" | "A" | "B" | "C" | "TRY_AGAIN";
@@ -100,6 +123,9 @@ export interface PerformanceResult {
   passedMastery: boolean;
   dynamicConsistencyPct: number | null;
   accentContrastOk: boolean | null;
+  dynamicTargetCount: number;
+  dynamicIssueCount: number;
+  dynamicAccuracyPct: number | null;
   evaluations: NoteEvaluation[];
 }
 
@@ -126,7 +152,12 @@ export function classifySingleHit(
     latencyOffsetMs?: number;
     enforceSticking?: boolean;
   },
-): { noteId: string; verdict: NoteVerdictKind; offsetMs: number } | null {
+): {
+  noteId: string;
+  verdict: NoteVerdictKind;
+  dynamicVerdict?: DynamicVerdictKind;
+  offsetMs: number;
+} | null {
   const windows = resolveTimingWindows(options.preset, hit.inputLane);
   const latencySec = (options.latencyOffsetMs ?? 0) / 1000;
   const enforceSticking =
@@ -164,7 +195,15 @@ export function classifySingleHit(
           ? "early"
           : "late";
 
-  return { noteId: closestNote.id, verdict, offsetMs: Math.round(closestDelta) };
+  const dynamicVerdict =
+    pieceOk && handOk ? evaluateNoteDynamic(closestNote, hit) : undefined;
+
+  return {
+    noteId: closestNote.id,
+    verdict,
+    dynamicVerdict,
+    offsetMs: Math.round(closestDelta),
+  };
 }
 
 export function describeUnmatchedHitOffset(
@@ -267,10 +306,11 @@ export function gradePerformance(
 
     usedHitIndices.add(bestHitIdx);
     const matchedHit = normalizedHits[bestHitIdx]!;
-    if (options.inputLane === "midi" && Number.isFinite(matchedHit.velocity)) {
+    const hitHasDynamics = matchedHit.velocitySensitive ?? options.inputLane === "midi";
+    if (hitHasDynamics && Number.isFinite(matchedHit.velocity)) {
       if (exp.note.accent) {
         matchedAccentVelocities.push(matchedHit.velocity);
-      } else if (!exp.note.ghost) {
+      } else if (!exp.note.ghost && exp.note.piece !== "snare-ghost") {
         matchedRegularVelocities.push(matchedHit.velocity);
       }
     }
@@ -293,6 +333,11 @@ export function gradePerformance(
       verdict = "late";
     }
 
+    const dynamicVerdict =
+      verdict === "perfect" || verdict === "early" || verdict === "late"
+        ? evaluateNoteDynamic(exp.note, matchedHit)
+        : undefined;
+
     evaluations.push({
       noteId: exp.note.id,
       beat: exp.note.beat,
@@ -300,6 +345,7 @@ export function gradePerformance(
       expectedPiece: exp.note.piece,
       expectedHand: exp.note.hand,
       verdict,
+      dynamicVerdict,
       offsetMs: roundedOffset,
       playedPiece: matchedHit.piece,
       playedHand: matchedHit.hand,
@@ -419,7 +465,7 @@ export function gradePerformance(
   }
 
   let dynamicConsistencyPct: number | null = null;
-  if (options.inputLane === "midi" && matchedRegularVelocities.length >= 4) {
+  if (matchedRegularVelocities.length >= 4) {
     const meanVel =
       matchedRegularVelocities.reduce((acc, v) => acc + v, 0) / matchedRegularVelocities.length;
     if (meanVel > 0) {
@@ -432,17 +478,26 @@ export function gradePerformance(
   }
 
   let accentContrastOk: boolean | null = null;
-  if (
-    options.inputLane === "midi" &&
-    matchedAccentVelocities.length >= 2 &&
-    matchedRegularVelocities.length >= 2
-  ) {
+  if (matchedAccentVelocities.length >= 2 && matchedRegularVelocities.length >= 2) {
     const avgAccent =
       matchedAccentVelocities.reduce((acc, v) => acc + v, 0) / matchedAccentVelocities.length;
     const avgRegular =
       matchedRegularVelocities.reduce((acc, v) => acc + v, 0) / matchedRegularVelocities.length;
     accentContrastOk = avgAccent >= avgRegular + 12;
   }
+
+  let dynamicTargetCount = 0;
+  let dynamicIssueCount = 0;
+  for (const ev of evaluations) {
+    if (ev.dynamicVerdict !== undefined) {
+      dynamicTargetCount++;
+      if (ev.dynamicVerdict !== "ok") dynamicIssueCount++;
+    }
+  }
+  const dynamicAccuracyPct =
+    dynamicTargetCount > 0
+      ? Math.round(((dynamicTargetCount - dynamicIssueCount) / dynamicTargetCount) * 100)
+      : null;
 
   return {
     scoreId: score.id,
@@ -465,6 +520,9 @@ export function gradePerformance(
     passedMastery: accuracy >= 85,
     dynamicConsistencyPct,
     accentContrastOk,
+    dynamicTargetCount,
+    dynamicIssueCount,
+    dynamicAccuracyPct,
     evaluations,
   };
 }

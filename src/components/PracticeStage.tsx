@@ -2208,7 +2208,18 @@ function usePracticeSession(opts: {
       if (lane === "mic" && isPreviewingRef.current) return;
       const engine = getDrumAudioEngine();
       engine.ensureContext();
-      if (lane !== "mic") engine.triggerPiece(piece, { velocity });
+      if (lane !== "mic" && !(lane === "midi" && prefs.muteMidiLocalHits)) {
+        const hiHatCcValue =
+          lane === "midi" && prefs.midiHiHatCcEnabled
+            ? getMidiInputManager().getHiHatCcValue()
+            : null;
+        engine.triggerPiece(piece, {
+          velocity,
+          bus: "user",
+          hiHatCcValue,
+          hiHatClosedThreshold: prefs.midiHiHatClosedThreshold,
+        });
+      }
       const intensity = Math.max(0.35, Math.min(1.25, velocity / 100));
       flashPad(piece, hand, intensity);
       lastHitLaneRef.current = lane;
@@ -2326,7 +2337,15 @@ function usePracticeSession(opts: {
         });
       }
     },
-    [flashPad, getEffectiveLatencyOffsetMs, playAlongSelfCheck, prefs.timingPreset],
+    [
+      flashPad,
+      getEffectiveLatencyOffsetMs,
+      playAlongSelfCheck,
+      prefs.midiHiHatCcEnabled,
+      prefs.midiHiHatClosedThreshold,
+      prefs.muteMidiLocalHits,
+      prefs.timingPreset,
+    ],
   );
 
   const peekLoopAccuracy = useCallback((): number | null => {

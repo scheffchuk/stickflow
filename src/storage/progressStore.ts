@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { getDrumAudioEngine } from "@/audio/drumEngine";
 import {
   DEFAULT_MIDI_HAND_MAP,
   getMidiInputManager,
@@ -9,6 +10,7 @@ import type {
   DailySessionPreset,
   DailySessionRecord,
 } from "@/domain/dailySession";
+import { DEFAULT_AUDIO_MIXER, type SoundKitPreset } from "@/domain/drumAudio";
 import {
   calculateTakeXp,
   recordPracticeMinutes,
@@ -50,6 +52,13 @@ export interface UserPreferences {
   midiMinVelocity: number;
   midiHiHatCcEnabled: boolean;
   midiHiHatClosedThreshold: number;
+  soundKit: SoundKitPreset;
+  userHitsVolume: number;
+  muteMidiLocalHits: boolean;
+  guideVolume: number;
+  metronomeVolume: number;
+  roomAmbience: number;
+  midiOutputId: string | null;
   micThreshold: number;
   micThresholdVersion?: number;
   micRefractoryMs: number;
@@ -126,6 +135,13 @@ function createInitialState(): LocalStoreState {
       midiMinVelocity: DEFAULT_MIDI_HYGIENE.minVelocity,
       midiHiHatCcEnabled: DEFAULT_MIDI_HYGIENE.hiHatCcEnabled,
       midiHiHatClosedThreshold: DEFAULT_MIDI_HYGIENE.hiHatClosedThreshold,
+      soundKit: DEFAULT_AUDIO_MIXER.soundKit,
+      userHitsVolume: DEFAULT_AUDIO_MIXER.userHitsVolume,
+      muteMidiLocalHits: DEFAULT_AUDIO_MIXER.muteMidiLocalHits,
+      guideVolume: DEFAULT_AUDIO_MIXER.guideVolume,
+      metronomeVolume: DEFAULT_AUDIO_MIXER.metronomeVolume,
+      roomAmbience: DEFAULT_AUDIO_MIXER.roomAmbience,
+      midiOutputId: null,
       micThreshold: DEFAULT_MIC_THRESHOLD,
       micThresholdVersion: MIC_THRESHOLD_VERSION,
       micRefractoryMs: DEFAULT_MIC_REFRACTORY_MS,
@@ -225,6 +241,15 @@ export function hydrateLocalStore(): LocalStoreState {
       hiHatCcEnabled: cachedState.preferences.midiHiHatCcEnabled,
       hiHatClosedThreshold: cachedState.preferences.midiHiHatClosedThreshold,
     });
+    getMidiInputManager().setOutputDevice(cachedState.preferences.midiOutputId);
+    getDrumAudioEngine().hydrateMixer({
+      soundKit: cachedState.preferences.soundKit,
+      userHitsVolume: cachedState.preferences.userHitsVolume,
+      muteMidiLocalHits: cachedState.preferences.muteMidiLocalHits,
+      guideVolume: cachedState.preferences.guideVolume,
+      metronomeVolume: cachedState.preferences.metronomeVolume,
+      roomAmbience: cachedState.preferences.roomAmbience,
+    });
   } catch {
     cachedState = createInitialState();
   }
@@ -274,6 +299,26 @@ export function updatePreferences(patch: Partial<UserPreferences>): void {
       minVelocity: nextPrefs.midiMinVelocity,
       hiHatCcEnabled: nextPrefs.midiHiHatCcEnabled,
       hiHatClosedThreshold: nextPrefs.midiHiHatClosedThreshold,
+    });
+  }
+  if (patch.midiOutputId !== undefined) {
+    getMidiInputManager().setOutputDevice(nextPrefs.midiOutputId);
+  }
+  if (
+    patch.soundKit !== undefined ||
+    patch.userHitsVolume !== undefined ||
+    patch.muteMidiLocalHits !== undefined ||
+    patch.guideVolume !== undefined ||
+    patch.metronomeVolume !== undefined ||
+    patch.roomAmbience !== undefined
+  ) {
+    getDrumAudioEngine().hydrateMixer({
+      soundKit: nextPrefs.soundKit,
+      userHitsVolume: nextPrefs.userHitsVolume,
+      muteMidiLocalHits: nextPrefs.muteMidiLocalHits,
+      guideVolume: nextPrefs.guideVolume,
+      metronomeVolume: nextPrefs.metronomeVolume,
+      roomAmbience: nextPrefs.roomAmbience,
     });
   }
   persist({

@@ -1,0 +1,15 @@
+StickFlow Acoustic Studio Drum Kit Samples
+
+Drum kit samples derived from DrumGizmo DRSKit v1.0 (https://www.drumgizmo.org/wiki/doku.php?id=kits:drskit)
+and SFZ port (https://github.com/sfzinstruments/DrumGizmo.DRSKit):
+- Authors: Lars Muldjord, Bent Bisballe Nyeng, Jes Eiler (DRSDrums), SFZ mapping by kinwie
+- License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+- Modifications: Selected multi-velocity and round-robin close-mic, overhead, and ambience stems
+  were phase-aligned, stereo-mixed, trimmed, normalized, and encoded to MP3 for web playback.
+
+Metronome woodblock samples derived from Versilian Community Sample Library (VCSL)
+(https://github.com/sgossner/VCSL):
+- Author: Sam Gossner / Versilian Studios
+- License: CC0 1.0 Universal (Public Domain Dedication)
+  https://creativecommons.org/publicdomain/zero/1.0/
